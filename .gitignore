@@ -1,0 +1,21 @@
+# Dependencies and builds
+node_modules/
+dist/
+.venv/
+venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+
+# Local secrets and data
+.env
+*.db
+*.db-wal
+*.db-shm
+data/
+voices/
+
+# OS / editors
+.DS_Store
+.idea/
+.vscode/

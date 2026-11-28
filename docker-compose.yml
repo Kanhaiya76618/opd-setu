@@ -1,0 +1,40 @@
+# OPD Setu: one command, no keys needed.
+#   docker compose up
+#   then open http://localhost:8000 in Chrome (the microphone needs localhost or HTTPS).
+#
+# All variables are optional (see .env.example). With none set, the app runs on
+# browser speech + rules + offline Piper voices.
+
+services:
+  app:
+    build: .
+    ports:
+      - "8000:8000"
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      SARVAM_API_KEY: ${SARVAM_API_KEY:-}
+      GEMINI_API_KEY: ${GEMINI_API_KEY:-}
+      OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+      LLM_PROVIDER: ${LLM_PROVIDER:-auto}
+      DATA_DIR: ${DATA_DIR:-/data}
+      # The container always listens on 8000 so the port mapping above stays valid,
+      # even if a .env sets PORT for local (non-Docker) runs.
+      PORT: "8000"
+    volumes:
+      - opd_data:/data
+    healthcheck:
+      test:
+        - CMD
+        - python
+        - -c
+        - "import sys, urllib.request; sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:8000/api/health', timeout=3).status == 200 else 1)"
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 20s
+    restart: unless-stopped
+
+volumes:
+  opd_data:

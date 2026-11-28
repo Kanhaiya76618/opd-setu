@@ -1,0 +1,14 @@
+# OPD Setu backend (Python 3.12). Pinned; nothing heavy (no torch/transformers).
+fastapi==0.165.0
+uvicorn[standard]==0.54.0
+pydantic==2.14.4
+httpx==0.29.0
+python-multipart==0.0.34
+
+# Offline TTS fallback (ARCHITECTURE section 3): Piper runs on onnxruntime, CPU only.
+# Wheels exist for linux x86_64 and aarch64. Piper is GPL-3.0 (invoked as a library).
+piper-tts==1.8.0
+onnxruntime==1.32.0
+
+# Tests (run inside the container: docker compose run --rm app pytest)
+pytest==9.2.0

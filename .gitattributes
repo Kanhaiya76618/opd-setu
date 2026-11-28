@@ -1,0 +1,15 @@
+* text=auto eol=lf
+
+# Binary assets
+*.png  binary
+*.jpg  binary
+*.jpeg binary
+*.gif  binary
+*.ico  binary
+*.webp binary
+*.wav  binary
+*.mp3  binary
+*.onnx binary
+*.woff binary
+*.woff2 binary
+*.pdf  binary

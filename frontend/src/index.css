@@ -1,0 +1,58 @@
+@import "tailwindcss";
+
+/* OPD Setu base theme: large type, high contrast, Tamil/Devanagari-friendly fonts. */
+@theme {
+  --font-sans: "Noto Sans", "Noto Sans Tamil", "Noto Sans Devanagari", system-ui, -apple-system,
+    "Segoe UI", Roboto, "Nirmala UI", "Tamil Sangam MN", "Latha", "Kohinoor Devanagari", "Mangal",
+    sans-serif;
+
+  --color-ink: #0f172a;
+  --color-muted: #334155;
+  --color-line: #cbd5e1;
+  --color-surface: #f8fafc;
+
+  --color-brand-50: #e7f6f1;
+  --color-brand-100: #c6eadf;
+  --color-brand-600: #0f766e;
+  --color-brand-700: #0b5d4b;
+  --color-brand-800: #084438;
+
+  --color-warn-50: #fffbeb;
+  --color-warn-700: #92400e;
+  --color-danger-50: #fef2f2;
+  --color-danger-700: #b91c1c;
+}
+
+@layer base {
+  html {
+    font-size: 112.5%; /* 18px base for readability at a kiosk */
+    -webkit-text-size-adjust: 100%;
+  }
+
+  body {
+    @apply bg-white font-sans text-ink antialiased;
+    line-height: 1.6;
+    min-height: 100dvh;
+  }
+
+  /* Indic scripts need taller lines so matras and descenders do not collide. */
+  :lang(ta),
+  :lang(hi) {
+    line-height: 1.8;
+  }
+
+  :focus-visible {
+    outline: 3px solid #f59e0b;
+    outline-offset: 3px;
+    border-radius: 0.5rem;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    *,
+    *::before,
+    *::after {
+      animation-duration: 0.01ms !important;
+      transition-duration: 0.01ms !important;
+    }
+  }
+}
