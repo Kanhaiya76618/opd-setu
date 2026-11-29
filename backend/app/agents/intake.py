@@ -32,11 +32,36 @@ _NAME_PATTERNS = [
 ]
 _NAME_STOP = {"hai", "है", "irukku", "age", "vayasu", "umar", "என்ன"}
 _NUMBER_SCALE = re.compile(r"(\d+(?:\.\d+)?)\s*(?:/|out of|में से|il)\s*(5|10)\b")
+_AGE_MARKERS = (
+    "age", "aged", "year", "yr", "vayas", "vayasu", "vayadh", "வயச", "வயது",
+    "saal", "sal", "साल", "वर्ष", "baras", "बरस", "umar", "umr", "उम्र",
+)
 
 
 def _masked(text: str) -> str:
     """Hide words that the duration parser would misread ("மாத்திரை" is not "மாதம்")."""
     return " ".join(w for w in text.split() if not lexicon.normalise(w).startswith(lexicon.NOT_DURATION_PREFIXES))
+
+
+def _duration(text: str) -> float | None:
+    """Parse a duration while removing an age expression from the same utterance.
+
+    ``providers.rules.parse_duration_days`` deliberately understands years; without this
+    guard, "72 years old, fever for two days" returns 26,280 days and hides the actual
+    two-day duration. The engine asks age and complaint independently, but patients often
+    naturally say both together.
+    """
+    tokens = rules.tokens(_masked(lexicon.normalise(text)))
+    omit: set[int] = set()
+    for index, token in enumerate(tokens):
+        if not token.startswith(_AGE_MARKERS):
+            continue
+        omit.add(index)
+        # Age number can appear before ("72 years") or after ("age 72") the marker.
+        for nearby in range(max(0, index - 2), min(len(tokens), index + 3)):
+            if rules.parse_number(tokens[nearby]) is not None:
+                omit.add(nearby)
+    return rules.parse_duration_days(" ".join(token for index, token in enumerate(tokens) if index not in omit))
 
 
 def _symptoms(text: str) -> tuple[list[str], str | None]:
@@ -94,10 +119,7 @@ def rule_delta(text: str, stage: str | None = None, question: str | None = None)
     negated = lexicon.has_negation(text)
 
     d.age = rules.parse_age(lexicon.normalise(text))
-    duration = rules.parse_duration_days(_masked(lexicon.normalise(text)))
-    if duration is not None and d.age is not None and duration in (d.age, d.age * 365):
-        duration = None  # "35 saal" is the age, not the duration
-    d.duration_days = duration
+    d.duration_days = _duration(text)
     d.severity_1to5 = _severity(text, question == "severity")
     if d.age is not None:
         d.age_group = rules.age_group(d.age)  # type: ignore[assignment]
@@ -148,18 +170,43 @@ _LLM_SYSTEM = (
     "severity_1to5 (int), medicines (list), allergies (list), pregnant (bool or null), age (int or null). "
     "Do not diagnose. Do not judge urgency. Use null when not stated."
 )
+_LLM_SCHEMA = {
+    "type": "object",
+    "properties": {
+        "symptoms": {"type": "array", "items": {"type": "string"}},
+        "body_site": {"type": ["string", "null"]},
+        "duration_days": {"type": ["number", "null"]},
+        "severity_1to5": {"type": ["integer", "null"]},
+        "medicines": {"type": "array", "items": {"type": "string"}},
+        "allergies": {"type": "array", "items": {"type": "string"}},
+        "pregnant": {"type": ["boolean", "null"]},
+        "age": {"type": ["integer", "null"]},
+    },
+    "additionalProperties": False,
+}
+
+
+def _has_rule_evidence(delta: IntakeDelta) -> bool:
+    """Whether deterministic extraction supplied any clinical field before an LLM runs."""
+    return any((
+        delta.name is not None, delta.age is not None, delta.age_group is not None,
+        delta.complaint_text is not None, bool(delta.symptoms), delta.body_site is not None,
+        delta.duration_days is not None, delta.severity_1to5 is not None,
+        bool(delta.medicines), bool(delta.allergies), delta.pregnant is not None,
+    ))
 
 
 async def extract(ctx: AgentContext, text: str, lang: Language) -> IntakeDelta:
     sw = ctx.stopwatch()
     stage = ctx.session.stage if ctx.session else None
     result = rule_delta(text, stage, _current_question(ctx))
+    rules_found = _has_rule_evidence(result)
     provider = "rules"
     llm = ctx.providers.llm() if ctx.providers else None
     if llm is not None:
         try:
             raw = await llm.complete_json(_LLM_SYSTEM.format(codes=", ".join(lexicon.SYMPTOMS)), text,
-                                          schema={"type": "object"}, timeout=4)
+                                          schema=_LLM_SCHEMA, timeout=4)
             if not isinstance(raw, dict):
                 raise ValueError("LLM did not return an object")
             added = False
@@ -189,8 +236,8 @@ async def extract(ctx: AgentContext, text: str, lang: Language) -> IntakeDelta:
             if result.age is not None and result.age_group is None:
                 result.age_group = rules.age_group(result.age)  # type: ignore[assignment]
             provider = llm.name
-            rules_found = bool(result.confidence)
-            result.decided_by = "rules+llm" if (added and rules_found) or not added else "llm"
+            if added:
+                result.decided_by = "rules+llm" if rules_found else "llm"
         except Exception as exc:  # noqa: BLE001 - any LLM failure -> rules only
             ctx.trace("IntakeAgent", "llm_fallback", text[:60], f"{type(exc).__name__}: rules only", getattr(llm, "name", "llm"), "rules", sw.ms)
             result.decided_by = "rules"
