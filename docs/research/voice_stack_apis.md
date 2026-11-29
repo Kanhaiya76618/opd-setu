@@ -1,7 +1,7 @@
 # Voice stack APIs for a Tamil/Hindi voice-first prototype (Round 2 build)
 
 Research date: 28 Nov 2026. Sources are live docs read that day; each claim names its source URL.
-This file complements `round2_rules.md` (section F there covers the judge's "no keys, no `.env`, one `docker compose up`" rule). It does not repeat that file.
+The judge's build rule it serves: no keys, no `.env`, one `docker compose up`.
 
 Notation:
 - **UNDOCUMENTED**: I looked and the official source does not say. Treat it as unknown and test it.
@@ -324,7 +324,7 @@ Offline STT (not asked, for completeness):
 
 ## 6. Docker Compose: "first `docker compose up` works on a judge's machine"
 
-(Complements `round2_rules.md` section F: env defaults, no `${VAR:?}`, LF line endings, a single container after the "No route to host" failure in another team's repo.)
+(Ground rules: env defaults, no `${VAR:?}`, LF line endings, and a single container.)
 
 - **Optional env, two documented ways**:
   - `env_file: [{ path: ./.env, required: false }]`. "As of Docker Compose version 2.24.0 … When `required` is set to `false` and the `.env` file is missing, Compose silently ignores the entry" (https://docs.docker.com/compose/how-tos/environment-variables/set-environment-variables/).
@@ -354,7 +354,7 @@ Offline STT (not asked, for completeness):
   - python slim plus app is about 150 MB; Piper (34 MB wheel + onnxruntime) plus two voices (140 MB) is about 350–450 MB total.
   - Adding CT2 IndicTrans2 int8 adds about 0.25–0.5 GB, and NLLB int8 about 0.65 GB. Torch CPU adds roughly 0.7–1 GB unpacked (an estimate from wheel sizes).
   - Use `pip install --no-cache-dir` and a multi-stage build.
-- **Downloading models at first start into a named volume** is possible, but it makes the first `up` slow, depends on the network, and can hit HF rate limits. Bake small models into the image instead (this agrees with `round2_rules.md`).
+- **Downloading models at first start into a named volume** is possible, but it makes the first `up` slow, depends on the network, and can hit HF rate limits. Bake small models into the image instead.
 
 Minimal skeleton:
 ```yaml

@@ -1,6 +1,6 @@
-# Clinical improvement handoff for Claude
+# Clinical safety roadmap
 
-This is a safety and evaluation handoff, not permission to change clinical routing by prompt
+This is a safety and evaluation roadmap, not permission to change clinical routing by prompt
 or intuition. OPD Setu is a research prototype: it does not diagnose or prescribe.
 
 ## Current guardrails to preserve
@@ -107,9 +107,9 @@ language fixtures, and explicit handling of multi-medicine plans. Do not infer a
 speech. The local review cites discharge teach-back evidence and notes return precautions as a
 frequent gap (`clinical_civic_evidence.md` §2.4).
 
-## Claude implementation checklist
+## Contributor checklist
 
-Before proposing a clinical edit, Claude should:
+Before proposing a clinical edit, a contributor should:
 
 1. Read `docs/ARCHITECTURE.md` §2, §3, §6, and §7 plus the evidence review §§1 and 6.
 2. Add a failing no-network regression test in `backend/tests/test_clinical_*.py`.

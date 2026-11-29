@@ -1,4 +1,4 @@
-"""Clinical brain: the 15 required cases from CODEX_PROMPT Task 1 §10 plus data-shape checks.
+"""Clinical brain: the 15 required clinical cases plus data-shape checks.
 No network: LLM is None, except the fake LLMs below."""
 
 from __future__ import annotations

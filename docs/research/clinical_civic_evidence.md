@@ -401,3 +401,12 @@ Data rules: keep audio only in memory; store the text transcript only for the se
 13. **Grievance completeness check** before "submit": name, mobile, district, hospital name, department or OPD, date and time, what happened, what was expected, any token/OPD number, and documents (section 4.4). This avoids closure as "insufficient information".
 14. **Consent and privacy by default:** consent notice before recording in the patient's language; audio deleted after transcription unless the patient opts in; no ABHA number or Aadhaar stored in the prototype; children's data only with a parent present (DPDP Act §9; see section 5.1).
 15. **Fixed disclaimer** spoken at start and printed on every summary: "This assistant helps you reach the right OPD and explain your problem. It does not diagnose or prescribe. In an emergency go to Casualty or call 108/112."
+
+---
+
+## 7. Population figures used in the deck
+
+| Figure in the deck | Source | Note |
+|---|---|---|
+| About 1 in 10 Indians reports English as a language (10.6%) | Census of India 2011, Table C-17 "Population by bilingualism and trilingualism" ([Census tables](https://censusindia.gov.in/census.website/data/census-tables); [Language Atlas of India 2011](https://censusindia.gov.in/nada/index.php/catalog/42561)) | English as first, second or third language, about 129 million people out of 1.21 billion. Only about 0.26 million reported it as their mother tongue |
+| About 149 million Indians aged 60+, rising to about 347 million by 2050 | UNFPA and IIPS, *India Ageing Report 2023* ([PDF](https://india.unfpa.org/sites/default/files/pub-pdf/20230926_india_ageing_report_2023_web_version_.pdf)) | 149 million is the 2022 estimate (about 10.5% of the population); 347 million (about 20.8%) is the 2050 projection |

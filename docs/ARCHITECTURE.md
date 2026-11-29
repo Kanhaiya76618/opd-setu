@@ -58,7 +58,7 @@ Principles:
 - **Every step leaves a TraceEvent.**
 - **Provider selection at runtime** from env: `SARVAM_API_KEY`, `GEMINI_API_KEY`, `OPENAI_API_KEY`. None set → STT in the browser (Web Speech API, Chrome, `http://localhost`, needs internet), rules for understanding, templates for language output.
 - **TTS chain: Sarvam → Piper → browser.** Chrome ships no Tamil voice, so the image bundles offline Piper voices (`ta_IN-google-medium`, a Hindi voice; ~140 MB, CPU) downloaded at image build from the ungated `rhasspy/piper-voices` repo. The download step must not fail the build (`|| true`); if voices are missing, `/api/tts` returns 503 and the browser `speechSynthesis` fallback is used. `/api/status` reports `tts: "sarvam" | "piper" | "browser"`.
-- **Sarvam endpoints (verified 28 Nov):** STT `POST /speech-to-text` (`saaras:v4`); TTS `POST /text-to-speech` (`language_code`, `speaker`, `model` `bulbul:v3` for a female Tamil voice e.g. `ishita`; returns `{audios:[base64]}`; ≤2,500 chars); translate `POST /translate` (`mayura:v1`); LLM `POST /v1/chat/completions` (`sarvam-105b-conversations`, set `reasoning_effort` explicitly). Header `api-subscription-key`. Details: `voxbento/research_notes/Round 2 build/voice_stack_apis.md`.
+- **Sarvam endpoints (verified 28 Nov):** STT `POST /speech-to-text` (`saaras:v4`); TTS `POST /text-to-speech` (`language_code`, `speaker`, `model` `bulbul:v3` for a female Tamil voice e.g. `ishita`; returns `{audios:[base64]}`; ≤2,500 chars); translate `POST /translate` (`mayura:v1`); LLM `POST /v1/chat/completions` (`sarvam-105b-conversations`, set `reasoning_effort` explicitly). Header `api-subscription-key`. Details: [`docs/research/voice_stack_apis.md`](research/voice_stack_apis.md).
 
 ## 4. Repository layout
 
