@@ -2,7 +2,7 @@
 
 **The voice front door of a government hospital OPD.** An older patient who speaks only Tamil or Hindi talks once while she waits. OPD Setu reads back what it heard, stops danger signs, routes her to the right OPD with a spoken token, gives the doctor a one-screen English summary where every line plays her own words, checks by voice that she understood her medicines, and finishes the paperwork (scheme eligibility, grievance filing).
 
-> OPD Setu does not diagnose. It helps you reach the right doctor and understand their advice.
+> OPD Setu does not diagnose or prescribe. It helps you reach the right doctor and understand their advice.
 > Research prototype, not a medical device.
 
 Built for the Scaler x Wispr Flow **"India Runs on Voice"** hackathon, theme **Healthcare access**.
@@ -21,8 +21,10 @@ docker compose up
 
 Then open **http://localhost:8000** in **Chrome**. Use `localhost` exactly, because browsers only allow the microphone on `localhost` or HTTPS.
 
-- **No `.env` file and no API keys are needed.** The first build takes about 2 minutes (it fetches the frontend dependencies and about 140 MB of offline voices). Later starts take seconds.
-- The home page shows a status banner such as "Running without API keys: browser speech + rules". That is expected.
+Port 8000 busy? Run `HOST_PORT=8080 docker compose up` and open http://localhost:8080.
+
+- **No `.env` file and no API keys are needed.** It takes about 1–2 minutes on first build (it fetches the frontend dependencies and about 140 MB of offline voices). Later starts take seconds.
+- The home page shows a status banner such as "Running without API keys — browser speech + rules". That is expected.
 - If the voice download fails, the build still succeeds and the app uses the browser's voices.
 - Works on Apple Silicon and x86 (no platform pins).
 
@@ -31,7 +33,7 @@ Then open **http://localhost:8000** in **Chrome**. Use `localhost` exactly, beca
 No microphone is needed for steps 1 to 4. Keep each page in its own tab.
 
 1. **Try Paati's visit.** On the home page click **Try Paati's visit** (or open `/kiosk?sample=paati`). A scripted Tamil patient (age 72, fever and dizziness, takes a sugar tablet) runs the whole flow: consent, name, complaint, follow-up questions, read-back. She first hears "2 days", says "illa, naalu naal" (no, four days), and only the duration changes. She gets a General Medicine token, spoken in Tamil.
-2. **`/doctor/general`.** Press **Call next**. You see the English summary, the department queue, **Consult** (interpretation), **Prescription** (enter a medicine, press *Approve and send to patient*) and **Agent trace**. The kiosk then asks Paati when she will take the tablet (teach-back). A wrong answer is flagged and re-explained; a right one passes.
+2. **`/doctor/general`.** Press **Call next**. You see the English summary, the department queue, **Consult** (interpretation), **Prescription** (for Paati enter `Metformin 500 mg`, `1 tablet`, morning and night, after food, 3 days, then press *Approve and send to patient*) and **Agent trace**. The kiosk then asks Paati when she will take the tablet (teach-back), and her scripted answer, "morning and night, after food, three days", passes. To see a wrong answer flagged and re-explained, run your own kiosk session (live mic, or the **Type instead** box) rather than the sample, which plays only the right answer.
 3. **`/desk`.** Hospital desk: red-flag alerts, all-department queue with review flags, filed grievances (with a printable filing) and the agent trace. The scheme check and the spoken grievance happen on the kiosk while the patient waits. Try `/kiosk?sample=chestpain_ta` to see the emergency stop and the alert card arrive here.
 4. **`/board`.** Waiting-hall display. Click **Click to enable sound** once. When the doctor calls the token, the board announces it in Tamil, Hindi and English.
 
@@ -115,7 +117,7 @@ docker compose up
 - **Rules own safety.** Red-flag detection and routing are keyword and rule based and versioned in the repository. Where the router is unsure it sends the patient to General Medicine with a review flag for staff, never to a guess.
 - **The doctor approves.** The prescription is entered by the doctor; the patient-language instructions are templates built from the doctor's own entries.
 - **Consent first.** The kiosk asks for spoken consent before recording. If the patient declines, nothing is saved. The emergency path does not wait for consent.
-- **No Aadhaar, no OTP.** The app never asks for an Aadhaar number or an OTP. Anything that looks like one in free text is scrubbed before it is stored. The ABHA and scheme steps use demo data only.
+- **No Aadhaar, no OTP.** The app never asks for an Aadhaar number or an OTP. If a patient says or types an Aadhaar-like 12-digit number or an OTP anyway, it is replaced before the kiosk turn is stored, summarised or traced, and the same scrub runs on grievance filings. Recorded audio clips are kept as spoken. Scheme checks use demo data; ABHA is mentioned, not integrated.
 - **Where data lives.** Transcripts, summaries and any recorded answers are stored on the local `/data` volume only. Nothing leaves the machine unless you set a provider key, in which case the text or audio for that call goes to that provider. The prototype does not yet have an automatic deletion job for recorded clips; remove them with `docker compose down -v`.
 
 ## Limitations
@@ -155,7 +157,8 @@ npm run dev                   # http://localhost:5173
 | `backend/app/clinical` | Lexicons, red-flag data, follow-up questions, Tamil / Hindi / English prompts |
 | `frontend/src/pages` | Kiosk, Doctor, Desk, Board, Home |
 | `docs/ARCHITECTURE.md`, `docs/CLINICAL_RULES.md` | Build contract and clinical rules |
-| `docs/research/` | Evidence base and hackathon research |
+| `docs/CLINICAL_SAFETY_ROADMAP.md` | Clinician sign-off, safety regression corpus and pilot metrics still to do |
+| `docs/research/` | Clinical and civic evidence base, voice stack research |
 | `docs/deck/` | Pitch deck source and PDF |
 | `docs/VIDEO_SCRIPT.md` | Walkthrough video script |
 
