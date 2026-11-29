@@ -243,6 +243,8 @@ export interface RedFlagAlert {
   patient_name?: string | null;
   red_flags: RedFlag[];
   ts: IsoDateTime;
+  age?: number | null;
+  card?: { what: string; since: string; who: string };
 }
 
 /** Payload per event type (documented in backend/app/api/ws.py). */
@@ -341,6 +343,9 @@ function query(params: Record<string, string | undefined | null>): string {
 const enc = encodeURIComponent;
 
 export const api = {
+  /** GET /api/alerts: recent red-flag alerts (newest first), so the desk survives a reload. */
+  listAlerts: () => request<RedFlagAlert[]>("GET", "/api/alerts"),
+
   /** GET /api/health */
   health: (signal?: AbortSignal) => request<HealthResponse>("GET", "/api/health", undefined, signal),
 

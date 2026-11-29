@@ -26,8 +26,8 @@ interface Alert extends RedFlagAlert {
 function AlertCard({ a, onAck }: { a: Alert; onAck: () => void }) {
   const s = a.session;
   const flags = a.red_flags.map((r) => r.label_en).join(", ");
-  const since = s?.intake.duration_days != null ? `${s.intake.duration_days} day(s)` : s?.intake.complaint_text ?? "not stated";
-  const age = s?.intake.age != null ? `${s.intake.age} y` : s?.intake.age_group ?? "age unknown";
+  const since = a.card?.since && a.card.since !== "not stated" ? a.card.since : s?.intake.duration_days != null ? `${s.intake.duration_days} day(s)` : s?.intake.complaint_text ?? "not stated";
+  const age = a.age != null ? `${a.age} y` : s?.intake.age != null ? `${s.intake.age} y` : s?.intake.age_group ?? "age unknown";
   return (
     <article className={`rounded-xl border-2 p-4 ${a.acked ? "border-slate-300 bg-slate-50 text-slate-600" : "ring-4 ring-red-300 border-red-600 bg-red-50 text-red-950"}`}>
       <div className="flex items-start gap-3">
@@ -104,6 +104,22 @@ export default function Desk() {
   }, []);
   useEffect(loadGrievances, [loadGrievances]);
 
+  // Alerts raised before this page was opened (or before a reload).
+  useEffect(() => {
+    api.listAlerts().then(
+      (list) =>
+        setAlerts((p) => {
+          const seen = new Set(p.map((a) => `${a.session_id}|${a.ts}`));
+          const older = list.filter((a) => !seen.has(`${a.session_id}|${a.ts}`)).map((a): Alert => ({ ...a }));
+          older.forEach((a) =>
+            api.getSession(a.session_id).then((session) => setAlerts((q) => q.map((x) => (x.session_id === a.session_id && x.ts === a.ts ? { ...x, session } : x))), () => undefined),
+          );
+          return [...p, ...older];
+        }),
+      () => undefined,
+    );
+  }, []);
+
   const { connected } = useHospitalSocket((ev) => {
     if (ev.type === "redflag.alert") {
       const alert: Alert = { ...ev.data };
@@ -151,7 +167,7 @@ export default function Desk() {
           )}
         </Card>
 
-        <div className="grid gap-4 xl:grid-cols-[1.1fr_1fr]">
+        <div className="grid grid-cols-1 gap-4 xl:grid-cols-[minmax(0,1.1fr)_minmax(0,1fr)]">
           <Card title="All departments" right={<button type="button" className="text-xs font-semibold text-brand-700 hover:underline" onClick={reload}>Refresh</button>}>
             <div className="grid grid-cols-2 gap-2 md:grid-cols-4">
               {DEPT_IDS.map((id) => {

@@ -111,7 +111,7 @@ function Console({ dept }: { dept: DepartmentId }) {
         </div>
       }
     >
-      <div className="grid gap-4 lg:grid-cols-[22rem_1fr]">
+      <div className="grid grid-cols-1 gap-4 lg:grid-cols-[22rem_minmax(0,1fr)]">
         <aside className="space-y-3">
           <button
             type="button"

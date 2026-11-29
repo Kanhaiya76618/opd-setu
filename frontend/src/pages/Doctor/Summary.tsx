@@ -4,6 +4,9 @@ import { AlertIcon } from "../../components/staff/icons";
 import { Badge, Card, ClipButton } from "../../components/staff/ui";
 import type { QueueItem, Session } from "../../lib/api";
 
+/** Engine bookkeeping keys that are not clinical content. */
+const INTERNAL_EXTRA = new Set(["channel", "consent", "consent_ts", "dept_guess", "asked", "followups_asked", "pending_field", "readback_pending"]);
+
 /** Resolve the recorded clip for a summary line. Backend may expose extra.clips (by field) and extra.clip_ids (by turn). */
 function clipFor(fields: Intake, key: string): string | null {
   const extra = fields.extra ?? {};
@@ -137,7 +140,7 @@ export default function Summary({ item, session }: { item: QueueItem; session: S
           <Row label="Pregnant" clipId={clipFor(f, "pregnant")}>{f.pregnant ? "Yes" : "No"}</Row>
         )}
         {Object.entries(f.extra)
-          .filter(([k, v]) => !/^clip/.test(k) && (typeof v === "string" || typeof v === "number" || typeof v === "boolean"))
+          .filter(([k, v]) => !/^clip/.test(k) && !INTERNAL_EXTRA.has(k) && (typeof v === "string" || typeof v === "number" || typeof v === "boolean"))
           .map(([k, v]) => (
             <Row key={k} label={k.replace(/_/g, " ")} clipId={clipFor(f, k)}>{String(v)}</Row>
           ))}

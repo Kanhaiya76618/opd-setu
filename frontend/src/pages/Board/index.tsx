@@ -115,7 +115,7 @@ export default function Board() {
         </span>
       </header>
 
-      <main className="grid flex-1 gap-8 px-10 pb-8 xl:grid-cols-[2fr_1fr]">
+      <main className="grid flex-1 grid-cols-1 gap-8 px-10 pb-8 xl:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">
         <section aria-label="Now calling">
           <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
             {byRoom.map(({ id, now }) => {
