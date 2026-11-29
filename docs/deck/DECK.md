@@ -1,7 +1,7 @@
 # OPD Setu: pitch deck
 
 Scaler x Wispr Flow "India Runs on Voice" | Theme: Healthcare access
-Source for `OPD_Setu_deck.pdf` (12 slides, 16:9). Each slide: a title line, then the slide text, then speaker notes.
+Source for `OPD_Setu_deck.pdf` (13 slides, 16:9). Each slide: a title line, then the slide text, then speaker notes.
 
 ---
 
@@ -38,7 +38,7 @@ Notes: Say the Kolkata and Pune figures as "single-site studies"; they show scal
 1. **Read-back.** She speaks; Setu repeats what it heard in Tamil and takes a one-word correction ("illa, naalu naal": only the duration changes).
 2. **Red-flag stop.** Chest pain, breathlessness, bleeding in pregnancy, child danger signs: intake stops, "Go to Counter 1 now", staff get a handoff card.
 3. **Route and token.** One of 8 OPDs, with a spoken token such as `DN-012 / Room 4`. The waiting-hall board calls it in Tamil, Hindi and English.
-4. **Doctor summary.** One English screen; each line plays her own words.
+4. **Doctor summary.** One English screen; each line plays her own words (when recorded with a microphone).
 5. **Teach-back.** The doctor approves the prescription; Setu asks her, in Tamil, when she will take it.
 6. **Paperwork.** Scheme eligibility, and a spoken grievance filed with a reference number.
 
@@ -94,7 +94,7 @@ Notes: Compare with the 2026 Nature Medicine finding that consumer LLM triage un
 - **Rules decide safety.** Emergency triggers follow public protocols (AIIMS Triage Protocol, WHO ETAT and IMCI danger signs, ICMR pregnancy danger signs). In 13,754 adults the ATP "Red" criteria were 96.2% sensitive for 24-hour death (Singh et al., 2022).
 - **When unsure, escalate.** Low confidence goes to General Medicine with a flag for staff, never to a guess. Urgency is never lowered because a queue is long.
 - **The doctor approves.** Prescription lines are the doctor's entries; patient-language instructions are templates built from them.
-- **Consent and privacy.** Spoken consent before recording; declining saves nothing. No Aadhaar number or OTP is ever requested, and look-alikes are scrubbed. Data stays on the local volume unless a provider key is set.
+- **Consent and privacy.** Spoken consent before recording; declining saves nothing. Aadhaar numbers and OTPs are never requested; one said or typed anyway is replaced before the turn is stored, summarised or traced. Data stays local unless a provider key is set.
 - **Honest labelling.** Research prototype, not a medical device. Under India's Telemedicine Practice Guidelines 2020, AI may assist the doctor but not counsel or prescribe, and OPD Setu stays on that side of the line.
 
 Notes: Mention that the Tamil and Hindi wording still needs native-speaker and clinician review; we say so in the README.
@@ -142,7 +142,7 @@ Notes: The honest cost line: we have not measured cost per visit yet; the design
 |---|---|
 | Interpreter or symptom chatbot: one step, one direction | The whole loop from gate to pharmacy |
 | An LLM decides urgency | Rules decide; the model can add a flag, never remove one |
-| Summary the doctor must trust | Summary with the patient's own recorded words behind each line |
+| Summary the doctor must trust | Summary with the patient's own recorded words behind each line (when recorded with a microphone) |
 | Answers questions | Finishes tasks: token, board call, grievance reference |
 | Needs keys to demo | `docker compose up`, no keys, scripted Tamil patient built in |
 | Black-box AI | Visible agent trace with provider, rules or LLM, latency |
@@ -196,3 +196,24 @@ Notes: Each stage gates on the previous stage's safety review. We do not scale a
 OPD Setu does not diagnose or prescribe. Research prototype, not a medical device.
 
 Notes: End on the three-sentence line and the one-command run.
+
+---
+
+## Slide 13. Sources
+
+**Section: Sources.** Key citations behind the numbers and the rules.
+
+| Used for | Source |
+|---|---|
+| Adult red flags; ATP "Red" 96.2% sensitive in 13,754 adults | AIIMS Triage Protocol, Singh et al., JETS 2022: <https://pmc.ncbi.nlm.nih.gov/articles/PMC9639733/> |
+| Child danger signs | WHO IMCI chart booklet: <https://apo.who.int/publications/i/item/9789241506823> |
+| Pregnancy danger signs | ICMR Standard Treatment Workflow, antenatal care (Dec 2025): <https://www.icmr.gov.in/icmrobject/uploads/STWs/1771568619_ante-natalmanagementofnormalpregnancy-7.pdf> |
+| Teach-back | Mahajan et al., Int J Emerg Med 2020: <https://doi.org/10.1186/s12245-020-00306-9> |
+| Interpreter errors | Flores et al., Pediatrics 2003: <https://doi.org/10.1542/peds.111.1.6> |
+| About 1 in 10 report English | Census of India 2011, Table C-17: <https://censusindia.gov.in/census.website/data/census-tables> |
+| 149 M aged 60+, 347 M by 2050 | UNFPA and IIPS, India Ageing Report 2023: <https://india.unfpa.org/sites/default/files/pub-pdf/20230926_india_ageing_report_2023_web_version_.pdf> |
+| PM-JAY and Ayushman Vay Vandana rules, helpline 14555 | National Health Authority: <https://nha.gov.in/PM-JAY> |
+
+Wait times, OPD volume, ABHA tokens and the rest: `docs/research/clinical_civic_evidence.md` in the repository.
+
+Notes: Every number on earlier slides is listed here or in the evidence file, with its URL.

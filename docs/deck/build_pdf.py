@@ -47,6 +47,10 @@ pre { background: #eef4f6; padding: 12px 16px; border-radius: 8px; font-size: 19
 code { font-family: Menlo, monospace; font-size: .9em }
 .num { position: absolute; right: 40px; bottom: 22px; font-size: 13px; color: #7a8c99 }
 .title .num { color: #9bb }
+.sources .content { font-size: 18px }
+.sources table { font-size: 15px; line-height: 1.25; margin: 4px 0 10px }
+.sources td, .sources th { padding: 4px 8px }
+.sources a { color: #0b5f5b; word-break: break-all }
 """
 html = ["<!doctype html><meta charset=utf-8><title>OPD Setu deck</title><style>" + CSS + "</style>"]
 for n, title, body in slides:
@@ -61,7 +65,7 @@ for n, title, body in slides:
         body = re.sub(r"^Scaler x Wispr.*\n", "", body, flags=re.M)
     body = re.sub(r'^  (- )', r'    \1', body, flags=re.M)
     inner = markdown.markdown(body, extensions=["tables", "fenced_code"])
-    cls = "slide title" if n == 1 else "slide"
+    cls = "slide title" if n == 1 else "slide sources" if title == "Sources" else "slide"
     html.append(f'<section class="{cls}"><div class="kicker">{kicker}</div><h2>{title}</h2>'
                 f'<div class="content">{inner}</div><div class="num">OPD Setu | {n}/{len(slides)}</div></section>')
 out_html = Path(tempfile.mkdtemp()) / "deck.html"
