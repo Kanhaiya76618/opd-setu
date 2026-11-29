@@ -5,9 +5,11 @@
 // Includes a level ring, a live caption area and a tap-to-type fallback.
 
 import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent, type ReactNode } from "react";
+import { AnimatePresence, motion, useMotionValue, useReducedMotion, useSpring, useTransform } from "motion/react";
 import type { Language } from "../lib/api";
-import { CheckIcon, KeyboardIcon, MicIcon, SpeakerIcon } from "./kiosk/icons";
+import { CheckIcon, KeyboardIcon, MicIcon } from "./kiosk/icons";
 import { S } from "./kiosk/i18n";
+import { PRESS_SPRING } from "./kiosk/motion";
 
 export type MicState = "idle" | "listening" | "processing" | "speaking";
 
@@ -33,6 +35,26 @@ interface HoldToTalkProps {
 }
 
 const HOLD_MS = 450;
+const WAVE = [0.5, 0.85, 1, 0.7, 0.45];
+
+/** Speaking: five soft bars that rise and fall (static heights under reduced motion). */
+function Waveform({ reduce, compact }: { reduce: boolean; compact: boolean }) {
+  const h = compact ? 40 : 56;
+  return (
+    <span className="flex items-center gap-1.5" aria-hidden="true" style={{ height: h }}>
+      {WAVE.map((v, i) => (
+        <motion.span
+          key={i}
+          className="w-2.5 rounded-full bg-white"
+          style={{ height: h, scaleY: reduce ? v : undefined }}
+          initial={reduce ? false : { scaleY: v * 0.5 }}
+          animate={reduce ? undefined : { scaleY: [v * 0.45, v, v * 0.6, 1, v * 0.45] }}
+          transition={{ duration: 1.8 + i * 0.18, repeat: Infinity, ease: "easeInOut" }}
+        />
+      ))}
+    </span>
+  );
+}
 
 export default function HoldToTalk({
   lang,
@@ -55,6 +77,15 @@ export default function HoldToTalk({
   const ignoreUp = useRef(false);
   const stateRef = useRef(state);
   const inputRef = useRef<HTMLInputElement>(null);
+  const reduce = !!useReducedMotion();
+  // Mic level drives the ring through a motion value (no React re-render per frame).
+  const levelMv = useMotionValue(0);
+  const levelSmooth = useSpring(levelMv, { stiffness: 120, damping: 20, mass: 0.6 });
+  const levelScale = useTransform(levelSmooth, [0, 1], [1.08, 1.65]);
+  const levelOpacity = useTransform(levelSmooth, [0, 1], [0.5, 1]);
+  useEffect(() => {
+    levelMv.set(Math.max(0, Math.min(1, level)));
+  }, [level, levelMv]);
 
   useEffect(() => {
     stateRef.current = state;
@@ -134,19 +165,44 @@ export default function HoldToTalk({
       {!micDisabled && (
         <div className="flex flex-col items-center gap-3">
           <div className={`relative grid place-items-center ${size}`}>
-            {/* soft halo: follows the voice while listening, breathes while idle/speaking */}
-            <span
-              aria-hidden="true"
-              className={`absolute inset-0 rounded-full ${halo} ${listening ? "" : "kiosk-breathe"}`}
-              style={listening ? { transform: `scale(${1.08 + level * 0.55})`, transition: "transform 80ms linear" } : undefined}
-            />
-            {listening && <span aria-hidden="true" className="kiosk-ring absolute inset-0 rounded-full border-4 border-amber-600" />}
-            {listening && <span aria-hidden="true" className="kiosk-ring absolute inset-0 rounded-full border-4 border-amber-600" style={{ animationDelay: ".7s" }} />}
+            {/* soft halo: follows the voice while listening, breathes gently otherwise */}
+            {listening ? (
+              <>
+                <motion.span
+                  aria-hidden="true"
+                  className={`absolute inset-0 rounded-full ${halo}`}
+                  style={{ scale: reduce ? 1.2 : levelScale, opacity: reduce ? 1 : levelOpacity }}
+                />
+                {reduce ? (
+                  <span aria-hidden="true" className="absolute -inset-1 rounded-full border-4 border-amber-700" />
+                ) : (
+                  [0, 0.9].map((d) => (
+                    <motion.span
+                      key={d}
+                      aria-hidden="true"
+                      className="absolute inset-0 rounded-full border-4 border-amber-700"
+                      initial={{ scale: 1, opacity: 0.7 }}
+                      animate={{ scale: 1.55, opacity: 0 }}
+                      transition={{ duration: 1.8, delay: d, repeat: Infinity, ease: "easeOut" }}
+                    />
+                  ))
+                )}
+              </>
+            ) : (
+              <motion.span
+                aria-hidden="true"
+                className={`absolute inset-0 rounded-full ${halo}`}
+                animate={reduce || busy ? undefined : { scale: [1, 1.07, 1], opacity: [0.85, 1, 0.85] }}
+                transition={{ duration: 3.4, repeat: Infinity, ease: "easeInOut" }}
+              />
+            )}
             {busy && (
               <span aria-hidden="true" className="kiosk-spin absolute -inset-2 rounded-full border-[6px] border-slate-300 border-t-slate-700" />
             )}
-            <button
+            <motion.button
               type="button"
+              whileTap={{ scale: 0.94 }}
+              transition={PRESS_SPRING}
               aria-pressed={listening}
               aria-label={`${S.holdToTalk[lang]} (${S.holdToTalk.en})`}
               disabled={busy}
@@ -160,20 +216,26 @@ export default function HoldToTalk({
               onKeyDown={onKeyDown}
               onKeyUp={onKeyUp}
               style={{ touchAction: "none", WebkitTouchCallout: "none", userSelect: "none" }}
-              className={`relative grid size-full place-items-center rounded-full text-white shadow-xl ring-4 ring-white outline-offset-6 transition-colors duration-200 active:scale-95 disabled:opacity-90 ${tone}`}
+              className={`relative grid size-full place-items-center rounded-full text-white shadow-xl ring-4 ring-white outline-offset-6 transition-colors duration-200 disabled:opacity-90 ${tone}`}
             >
               {busy ? (
                 <span className="flex items-end gap-1.5" aria-hidden="true">
                   {[0, 1, 2].map((i) => (
-                    <span key={i} className="kiosk-dot size-4 rounded-full bg-white" style={{ animationDelay: `${i * 0.15}s` }} />
+                    <motion.span
+                      key={i}
+                      className="size-4 rounded-full bg-white"
+                      initial={{ opacity: 0.5 }}
+                      animate={reduce ? { opacity: [0.4, 1, 0.4] } : { y: [0, -9, 0], opacity: [0.5, 1, 0.5] }}
+                      transition={{ duration: 1.3, delay: i * 0.2, repeat: Infinity, ease: "easeInOut" }}
+                    />
                   ))}
                 </span>
               ) : speaking ? (
-                <SpeakerIcon className={`kiosk-breathe ${compact ? "size-14" : "size-20"}`} />
+                <Waveform reduce={reduce} compact={compact} />
               ) : (
                 <MicIcon className={compact ? "size-14" : "size-20"} />
               )}
-            </button>
+            </motion.button>
           </div>
           <p className="text-center text-2xl font-bold" lang={lang} aria-live="polite">
             {label[lang]}
@@ -195,11 +257,21 @@ export default function HoldToTalk({
         )}
       </div>
 
-      {notice && (
-        <div role="alert" className="w-full max-w-2xl rounded-2xl border-2 border-amber-500 bg-amber-50 px-5 py-3 text-lg text-amber-900">
-          {notice}
-        </div>
-      )}
+      <AnimatePresence initial={false}>
+        {notice && (
+          <motion.div
+            key="notice"
+            role="alert"
+            initial={{ opacity: 0, y: -8 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={{ opacity: 0 }}
+            transition={{ duration: 0.3 }}
+            className="w-full max-w-2xl rounded-2xl border-2 border-amber-600 bg-amber-50 px-5 py-3 text-lg text-amber-900"
+          >
+            {notice}
+          </motion.div>
+        )}
+      </AnimatePresence>
 
       {typing ? (
         <form onSubmit={submitText} className="flex w-full max-w-2xl gap-3">

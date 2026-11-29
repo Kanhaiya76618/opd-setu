@@ -1,6 +1,7 @@
 // Presentational screens for the kiosk stages. All state lives in pages/Kiosk/index.tsx.
 
-import type { ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
+import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import { DEPARTMENTS, EMERGENCY_COUNTER, type Language, type PlanItem, type Session } from "../../lib/api";
 import {
   AlertIcon,
@@ -24,6 +25,7 @@ import {
   SunriseIcon,
   ShieldIcon,
 } from "./icons";
+import { BOUNCE_SPRING, EASE_OUT, PRESS_SPRING, SOFT_SPRING, itemVariants, listVariants } from "./motion";
 import { DEPT_NATIVE, STAGE_LABELS, S, roomLabel, type L3 } from "./i18n";
 
 /** Bilingual label: native large, English small (only when the language is not English). */
@@ -35,6 +37,20 @@ export function Bi({ text, lang, className = "", enClass = "text-base text-muted
       </span>
       {lang !== "en" && <span className={`block ${enClass}`}>{text.en}</span>}
     </span>
+  );
+}
+
+/** Checkmark that draws itself (SVG pathLength). Shown fully drawn under reduced motion. */
+export function DrawCheck({ className = "size-10", delay = 0, strokeWidth = 3.2 }: { className?: string; delay?: number; strokeWidth?: number }) {
+  return (
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={strokeWidth} strokeLinecap="round" strokeLinejoin="round" className={className} aria-hidden="true">
+      <motion.path
+        d="M5 12.5l4.5 4.5L19 7"
+        initial={{ pathLength: 0, opacity: 0 }}
+        animate={{ pathLength: 1, opacity: 1 }}
+        transition={{ duration: 0.6, delay, ease: EASE_OUT }}
+      />
+    </svg>
   );
 }
 
@@ -51,11 +67,20 @@ export function PromptCard({
 }) {
   const lang = session.language;
   return (
-    <section className="kiosk-rise w-full rounded-[2rem] border-2 border-brand-100 bg-brand-50 px-6 py-8 text-center shadow-sm sm:px-10">
-      <p lang={lang} className="text-3xl font-semibold leading-snug text-brand-800 sm:text-4xl">
-        {session.prompt.text_native}
-      </p>
-      {lang !== "en" && <p className="mt-3 text-lg text-muted">{session.prompt.text_en}</p>}
+    <section className="w-full rounded-[2rem] border-2 border-brand-100 bg-brand-50 px-6 py-8 text-center shadow-sm sm:px-10">
+      <AnimatePresence mode="wait" initial={false}>
+        <motion.div
+          key={session.prompt.text_native}
+          initial={{ opacity: 0, y: 10 }}
+          animate={{ opacity: 1, y: 0, transition: { duration: 0.35, ease: EASE_OUT } }}
+          exit={{ opacity: 0, transition: { duration: 0.15 } }}
+        >
+          <p lang={lang} className="text-3xl font-semibold leading-snug text-brand-800 sm:text-4xl">
+            {session.prompt.text_native}
+          </p>
+          {lang !== "en" && <p className="mt-3 text-lg leading-relaxed text-muted">{session.prompt.text_en}</p>}
+        </motion.div>
+      </AnimatePresence>
       <button
         type="button"
         onClick={onReplay}
@@ -84,30 +109,45 @@ export function StageProgress({ stage, lang }: { stage: string; lang: Language }
           return (
             <li key={l.en} className="relative flex flex-1 flex-col items-center gap-1" aria-current={now ? "step" : undefined}>
               {i > 0 && (
-                <span
-                  aria-hidden="true"
-                  className={`absolute right-1/2 top-5 h-1.5 w-full -translate-y-1/2 rounded-full ${i <= current ? "bg-brand-700" : "bg-slate-300"}`}
-                />
+                <span aria-hidden="true" className="absolute right-1/2 top-5 h-1.5 w-full -translate-y-1/2 overflow-hidden rounded-full bg-slate-300">
+                  <motion.span
+                    className="absolute inset-0 origin-left rounded-full bg-brand-700"
+                    initial={false}
+                    animate={{ scaleX: i <= current ? 1 : 0 }}
+                    transition={{ duration: 0.6, ease: EASE_OUT }}
+                  />
+                </span>
               )}
               <span
-                className={`relative z-10 grid size-10 place-items-center rounded-full border-4 text-lg font-black transition-colors duration-300 ${
-                  done
-                    ? "border-brand-700 bg-brand-700 text-white"
-                    : now
-                      ? "border-brand-700 bg-white text-brand-800 ring-4 ring-brand-100"
-                      : "border-slate-400 bg-white text-slate-600"
+                className={`relative z-10 grid size-11 place-items-center rounded-full border-4 text-lg font-black transition-colors duration-300 ${
+                  done ? "border-brand-700 bg-brand-700 text-white" : now ? "border-brand-700 bg-white text-brand-800" : "border-slate-400 bg-white text-slate-700"
                 }`}
               >
+                {now && (
+                  <motion.span
+                    layoutId="stage-active-ring"
+                    aria-hidden="true"
+                    className="absolute -inset-2 rounded-full border-4 border-brand-600/40 bg-brand-100/60"
+                    style={{ zIndex: -1 }}
+                    transition={{ type: "spring", stiffness: 160, damping: 22 }}
+                  />
+                )}
                 {done ? <CheckIcon className="size-6" strokeWidth={3} /> : i + 1}
               </span>
-              <span lang={lang} className={`text-lg leading-tight ${now ? "font-bold text-brand-800" : "font-medium text-slate-700"}`}>
+              <span lang={lang} className={`text-lg leading-snug ${now ? "font-bold text-brand-800" : "font-medium text-slate-700"}`}>
                 {l[lang]}
               </span>
-              {lang !== "en" && <span className="-mt-1 text-sm text-slate-600">{l.en}</span>}
+              {lang !== "en" && <span className="-mt-1 text-sm text-slate-700">{l.en}</span>}
               {now && i === 0 && sub >= 0 && (
                 <span className="mt-1 flex gap-1.5" aria-label={`Step ${sub + 1} of ${SPEAK_STEPS.length}`}>
                   {SPEAK_STEPS.map((x, k) => (
-                    <span key={x} className={`h-2 rounded-full transition-all duration-300 ${k <= sub ? "w-5 bg-brand-700" : "w-2.5 bg-slate-300"}`} />
+                    <motion.span
+                      key={x}
+                      className={`h-2 rounded-full ${k <= sub ? "bg-brand-700" : "bg-slate-300"}`}
+                      initial={false}
+                      animate={{ width: k <= sub ? 20 : 10 }}
+                      transition={{ duration: 0.4, ease: EASE_OUT }}
+                    />
                   ))}
                 </span>
               )}
@@ -141,15 +181,17 @@ export function BigButton({
         ? "bg-white text-red-800 border-red-700 hover:bg-red-50"
         : "bg-white text-brand-800 border-brand-600 hover:bg-brand-50";
   return (
-    <button
+    <motion.button
       type="button"
       onClick={onClick}
       disabled={disabled}
-      className={`flex min-h-20 flex-1 items-center justify-center gap-3 rounded-3xl border-4 px-6 py-4 text-3xl font-bold shadow-md transition active:scale-[.97] disabled:opacity-50 ${colours}`}
+      whileTap={disabled ? undefined : { scale: 0.97 }}
+      transition={PRESS_SPRING}
+      className={`flex min-h-20 flex-1 items-center justify-center gap-3 rounded-3xl border-4 px-6 py-4 text-3xl font-bold shadow-md transition-colors disabled:opacity-50 ${colours}`}
     >
       {icon}
-      <span className="text-left leading-tight">{children}</span>
-    </button>
+      <span className="text-left leading-snug">{children}</span>
+    </motion.button>
   );
 }
 
@@ -179,7 +221,7 @@ export function YesNoButtons({
         disabled={disabled}
         icon={variant === "confirm" ? <PencilIcon className="size-9 shrink-0" /> : <CrossIcon className="size-10 shrink-0" />}
       >
-        <Bi text={no} lang={lang} enClass="text-lg font-medium text-red-700/80" />
+        <Bi text={no} lang={lang} enClass="text-lg font-medium text-red-800" />
       </BigButton>
     </div>
   );
@@ -199,6 +241,44 @@ export function ChoiceButtons({ choices, onPick, disabled }: { choices: string[]
 
 // ---------------------------------------------------------------------------- read-back
 
+/** Value that, when it changes (a correction), shows the old one struck through and the new one highlighted. */
+function RowValue({ value, lang }: { value: string; lang: Language }) {
+  const [state, setState] = useState<{ cur: string; old: string | null }>({ cur: value, old: null });
+  if (state.cur !== value) setState({ cur: value, old: state.cur });
+  useEffect(() => {
+    if (state.old === null) return;
+    const t = window.setTimeout(() => setState((x) => ({ ...x, old: null })), 4000);
+    return () => window.clearTimeout(t);
+  }, [state.old]);
+  return (
+    <span className="block" lang={lang}>
+      <AnimatePresence initial={false}>
+        {state.old !== null && (
+          <motion.span
+            key="old"
+            className="block break-words text-lg leading-snug text-slate-700 line-through decoration-red-700 decoration-2"
+            initial={{ opacity: 0, height: 0 }}
+            animate={{ opacity: 1, height: "auto" }}
+            exit={{ opacity: 0, height: 0 }}
+            transition={{ duration: 0.4 }}
+          >
+            {state.old}
+          </motion.span>
+        )}
+      </AnimatePresence>
+      <motion.span
+        key={state.cur}
+        className="-mx-1 block break-words rounded-lg px-1 text-2xl font-semibold leading-snug"
+        initial={state.old !== null ? { backgroundColor: "rgba(252,211,77,0.85)" } : false}
+        animate={{ backgroundColor: "rgba(252,211,77,0)" }}
+        transition={{ duration: 2.2, ease: "easeOut" }}
+      >
+        {state.cur}
+      </motion.span>
+    </span>
+  );
+}
+
 export function ReadbackCard({ session }: { session: Session }) {
   const lang = session.language;
   const i = session.intake;
@@ -212,26 +292,24 @@ export function ReadbackCard({ session }: { session: Session }) {
   rows.push({ icon: <PillIcon />, label: S.medicines, value: i.medicines.length ? i.medicines.join(", ") : S.none[lang] });
   rows.push({ icon: <AllergyIcon />, label: S.allergies, value: i.allergies.length ? i.allergies.join(", ") : S.none[lang] });
   return (
-    <section className="kiosk-rise w-full rounded-3xl border-2 border-line bg-white p-5 shadow-sm sm:p-7" aria-label={S.readbackTitle.en}>
-      <h2 className="mb-4 text-center text-xl font-semibold text-muted">
+    <section className="w-full rounded-3xl border-2 border-line bg-white p-5 shadow-sm sm:p-7" aria-label={S.readbackTitle.en}>
+      <h2 className="mb-4 text-center text-xl font-semibold leading-snug text-muted">
         <span lang={lang}>{S.readbackTitle[lang]}</span>
         {lang !== "en" && <span className="ml-2 text-base font-normal">· {S.readbackTitle.en}</span>}
       </h2>
-      <ul className="grid gap-3 sm:grid-cols-2">
-        {rows.map((r, n) => (
-          <li key={r.label.en} style={{ animationDelay: `${n * 50}ms` }} className="kiosk-rise flex items-center gap-4 rounded-2xl border border-line bg-surface px-4 py-3">
+      <motion.ul className="grid gap-3 sm:grid-cols-2" variants={listVariants} initial="hidden" animate="show">
+        {rows.map((r) => (
+          <motion.li key={r.label.en} variants={itemVariants} className="flex items-center gap-4 rounded-2xl border border-line bg-surface px-4 py-3">
             <span className="grid size-14 shrink-0 place-items-center rounded-2xl bg-brand-100 text-brand-800 [&>svg]:size-8">{r.icon}</span>
             <span className="min-w-0">
-              <span className="block text-lg font-medium text-muted" lang={lang}>
+              <span className="block text-lg font-medium leading-snug text-muted" lang={lang}>
                 {r.label[lang]}
               </span>
-              <span className="block break-words text-2xl font-semibold leading-snug" lang={lang}>
-                {r.value}
-              </span>
+              <RowValue value={r.value} lang={lang} />
             </span>
-          </li>
+          </motion.li>
         ))}
-      </ul>
+      </motion.ul>
     </section>
   );
 }
@@ -251,18 +329,38 @@ export function EmergencyScreen({
 }) {
   const lang = session.language;
   const flags = session.triage?.red_flags ?? [];
+  const reduce = !!useReducedMotion();
   return (
-    <div role="alertdialog" aria-label="Emergency" className="kiosk-flash fixed inset-0 z-50 flex flex-col items-center overflow-y-auto bg-red-800 px-5 py-8 text-center text-white">
+    <motion.div
+      role="alertdialog"
+      aria-label="Emergency"
+      className="fixed inset-0 z-50 flex flex-col items-center overflow-y-auto bg-red-800 px-5 py-8 text-center text-white"
+      // slow breathing between two dark reds (both keep white text above 7:1)
+      animate={reduce ? undefined : { backgroundColor: ["#991b1b", "#b91c1c", "#991b1b"] }}
+      transition={{ duration: 5, repeat: Infinity, ease: "easeInOut" }}
+    >
       <div className="my-auto flex w-full max-w-3xl flex-col items-center gap-5">
-        <span className="kiosk-pop grid size-32 shrink-0 place-items-center rounded-full bg-white text-red-800 shadow-2xl sm:size-40">
+        <motion.span
+          className="grid size-32 shrink-0 place-items-center rounded-full bg-white text-red-800 shadow-2xl sm:size-40"
+          initial={{ scale: 0.8, opacity: 0 }}
+          animate={{ scale: 1, opacity: 1 }}
+          transition={SOFT_SPRING}
+        >
           <AlertIcon className="size-20 sm:size-24" strokeWidth={1.8} />
-        </span>
-        <h1 lang={lang} className="max-w-full text-4xl font-black leading-tight sm:text-7xl">
+        </motion.span>
+        <h1 lang={lang} className="max-w-full text-4xl font-black leading-snug sm:text-7xl">
           {S.emergencyHead[lang]}
         </h1>
         {lang !== "en" && <p className="text-3xl font-bold sm:text-4xl">{S.emergencyHead.en}</p>}
         <div className="flex w-full flex-col items-center gap-2 rounded-[2rem] bg-white px-6 py-6 text-red-900 shadow-2xl">
-          <ArrowRightIcon className="size-12 rotate-90" strokeWidth={2.4} />
+          <motion.span
+            aria-hidden="true"
+            className="inline-grid"
+            animate={reduce ? undefined : { y: [0, 10, 0] }}
+            transition={{ duration: 2.4, repeat: Infinity, ease: "easeInOut" }}
+          >
+            <ArrowRightIcon className="size-12 rotate-90" strokeWidth={2.4} />
+          </motion.span>
           <p className="text-4xl font-black leading-tight sm:text-6xl">{EMERGENCY_COUNTER}</p>
         </div>
         <p lang={lang} className="max-w-2xl text-2xl font-semibold leading-snug sm:text-3xl">
@@ -290,7 +388,7 @@ export function EmergencyScreen({
           </button>
         </div>
       </div>
-    </div>
+    </motion.div>
   );
 }
 
@@ -303,11 +401,27 @@ export function TokenScreen({ session, children }: { session: Session; children?
   const called = token.status === "called";
   const dept = DEPARTMENTS[token.department];
   const names = DEPT_NATIVE[token.department];
+  const reduce = !!useReducedMotion();
   return (
     <div className="flex w-full flex-col items-center gap-6">
-      <section
-        className={`kiosk-pop w-full overflow-hidden rounded-[2rem] border-4 text-center shadow-lg ${
-          called ? "border-emerald-600 bg-emerald-50" : "border-brand-700 bg-white"
+      <div className="relative w-full">
+      {/* gentle celebratory pulse: a soft halo that expands and fades, twice (no confetti) */}
+      {!reduce && (
+        <motion.span
+          key={called ? "called" : "issued"}
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-0 rounded-[2rem]"
+          initial={{ boxShadow: `0 0 0 0 ${called ? "rgba(4,120,87,0.38)" : "rgba(11,93,75,0.38)"}` }}
+          animate={{ boxShadow: `0 0 0 14px ${called ? "rgba(4,120,87,0)" : "rgba(11,93,75,0)"}` }}
+          transition={{ duration: 1.8, delay: 0.7, repeat: 1, ease: "easeOut" }}
+        />
+      )}
+      <motion.section
+        initial={{ opacity: 0, scale: 0.94 }}
+        animate={{ opacity: 1, scale: 1 }}
+        transition={SOFT_SPRING}
+        className={`w-full overflow-hidden rounded-[2rem] border-4 text-center shadow-lg ${
+          called ? "border-emerald-700 bg-emerald-50" : "border-brand-700 bg-white"
         }`}
       >
         <div className={`px-4 py-4 text-2xl font-semibold ${called ? "bg-emerald-700 text-white" : "bg-brand-700 text-white"}`}>
@@ -323,13 +437,24 @@ export function TokenScreen({ session, children }: { session: Session; children?
             </>
           )}
         </div>
-        <p className="py-6 text-[22vw] font-black leading-none tracking-wider text-brand-800 tabular-nums sm:text-[10rem]" aria-label={`Token ${token.token}`}>
+        <motion.p
+          className="py-6 text-[22vw] font-black leading-none tracking-wider text-brand-800 tabular-nums sm:text-[10rem]"
+          aria-label={`Token ${token.token}`}
+          initial={{ opacity: 0, scale: 0.5 }}
+          animate={{ opacity: 1, scale: 1 }}
+          transition={{ ...BOUNCE_SPRING, delay: 0.25 }}
+        >
           {token.token}
-        </p>
+        </motion.p>
         <div className="mx-4 mb-6 flex flex-col items-center justify-center gap-4 rounded-3xl bg-surface px-5 py-5 sm:flex-row sm:gap-8">
-          <span className="grid size-28 shrink-0 place-items-center rounded-3xl bg-brand-700 text-white [&>svg]:size-16">
+          <motion.span
+            className="grid size-28 shrink-0 place-items-center rounded-3xl bg-brand-700 text-white [&>svg]:size-16"
+            initial={{ opacity: 0, scale: 0.4, rotate: -10 }}
+            animate={{ opacity: 1, scale: 1, rotate: 0 }}
+            transition={{ ...BOUNCE_SPRING, delay: 0.55 }}
+          >
             <DeptIcon id={token.department} />
-          </span>
+          </motion.span>
           <div className="text-center sm:text-left">
             <p lang={lang} className="text-4xl font-bold leading-snug sm:text-5xl">
               {names[lang]}
@@ -341,9 +466,10 @@ export function TokenScreen({ session, children }: { session: Session; children?
             </p>
           </div>
         </div>
-      </section>
+      </motion.section>
+      </div>
       <div className="text-center">
-        <p lang={lang} className="text-2xl font-semibold">
+        <p lang={lang} className="text-2xl font-semibold leading-snug">
           {called ? `${roomLabel(token.room, lang)}` : S.sitAndWait[lang]}
         </p>
         {lang !== "en" && !called && <p className="text-base text-muted">{S.sitAndWait.en}</p>}
@@ -377,7 +503,7 @@ function TimeTile({ on, icon, label, lang }: { on: boolean; icon: ReactNode; lab
       </span>
       {on ? (
         <span className="absolute -right-2 -top-2 grid size-8 place-items-center rounded-full bg-emerald-700 text-white">
-          <CheckIcon className="size-5" strokeWidth={3.5} />
+          <DrawCheck className="size-5" strokeWidth={3.5} delay={0.3} />
         </span>
       ) : (
         <span className="absolute -right-2 -top-2 grid size-8 place-items-center rounded-full bg-slate-400 text-white">
@@ -389,10 +515,16 @@ function TimeTile({ on, icon, label, lang }: { on: boolean; icon: ReactNode; lab
   );
 }
 
-export function PlanCard({ item, lang }: { item: PlanItem; lang: Language }) {
+export function PlanCard({ item, lang, index = 0 }: { item: PlanItem; lang: Language; index?: number }) {
   const food = item.food === "before" ? S.before : item.food === "after" ? S.after : S.anyFood;
   return (
-    <article className="kiosk-rise w-full rounded-[2rem] border-2 border-line bg-white p-5 shadow-md sm:p-6">
+    <motion.article
+      layout="position"
+      initial={{ opacity: 0, y: 16 }}
+      animate={{ opacity: 1, y: 0 }}
+      transition={{ duration: 0.45, ease: EASE_OUT, delay: index * 0.1, layout: { duration: 0.4, ease: EASE_OUT } }}
+      className="w-full rounded-[2rem] border-2 border-line bg-white p-5 shadow-md sm:p-6"
+    >
       <header className="mb-3 flex flex-wrap items-center gap-3">
         <span className="grid size-12 place-items-center rounded-2xl bg-brand-100 text-brand-800">
           <PillIcon className="size-8" />
@@ -417,7 +549,7 @@ export function PlanCard({ item, lang }: { item: PlanItem; lang: Language }) {
           </span>
         </span>
       </div>
-    </article>
+    </motion.article>
   );
 }
 
@@ -433,28 +565,37 @@ export function TeachbackScreen({
   speaking: boolean;
 }) {
   const lang = session.language;
+  const tb = session.teachback;
+  const needSlow = !!tb && !tb.passed && tb.attempts > 0; // a failed try: point gently at the slow button
   return (
     <div className="flex w-full flex-col items-center gap-5">
-      <h2 className="text-center text-2xl font-bold text-brand-800">
+      <h2 className="text-center text-2xl font-bold leading-snug text-brand-800">
         <Bi text={S.adviceTitle} lang={lang} />
       </h2>
       {session.plan.map((p, idx) => (
-        <PlanCard key={`${p.medicine}-${idx}`} item={p} lang={lang} />
+        <PlanCard key={`${p.medicine}-${idx}`} item={p} lang={lang} index={idx} />
       ))}
       {session.instructions_native && (
-        <p lang={lang} className="w-full rounded-2xl bg-surface px-5 py-4 text-xl leading-relaxed">
+        <motion.p layout="position" lang={lang} className="w-full rounded-2xl bg-surface px-5 py-4 text-xl leading-relaxed">
           {session.instructions_native}
-        </p>
+        </motion.p>
       )}
       <div className="flex flex-wrap justify-center gap-3">
         <button type="button" onClick={onListen} className="inline-flex min-h-16 items-center gap-2 rounded-full border-2 border-brand-600 bg-white px-6 py-3 text-xl font-semibold text-brand-700 hover:bg-brand-50">
           <SpeakerIcon className={`size-7 ${speaking ? "animate-pulse" : ""}`} />
           {S.listenAgain[lang]}
         </button>
-        <button type="button" onClick={onSlow} className="inline-flex min-h-16 items-center gap-2 rounded-full border-2 border-brand-600 bg-white px-6 py-3 text-xl font-semibold text-brand-700 hover:bg-brand-50">
+        <motion.button
+          type="button"
+          onClick={onSlow}
+          whileTap={{ scale: 0.97 }}
+          animate={needSlow ? { scale: [1, 1.04, 1] } : { scale: 1 }}
+          transition={needSlow ? { duration: 2.6, repeat: 3, ease: "easeInOut" } : PRESS_SPRING}
+          className={`inline-flex min-h-16 items-center gap-2 rounded-full border-2 bg-white px-6 py-3 text-xl font-semibold text-brand-700 hover:bg-brand-50 ${needSlow ? "border-amber-600 ring-4 ring-amber-200" : "border-brand-600"}`}
+        >
           <SnailIcon className="size-7" />
           {S.listenSlow[lang]}
-        </button>
+        </motion.button>
       </div>
     </div>
   );
@@ -466,22 +607,35 @@ export function TeachbackBanner({ session }: { session: Session }) {
   if (!tb) return null;
   if (tb.passed) {
     return (
-      <div role="status" className="kiosk-pop flex w-full items-center justify-center gap-4 rounded-3xl bg-emerald-600 px-6 py-5 text-white">
-        <CheckIcon className="size-14 shrink-0" strokeWidth={3} />
-        <Bi text={S.tbPass} lang={lang} className="text-3xl font-bold" enClass="text-lg text-white/80" />
-      </div>
+      <motion.div
+        role="status"
+        initial={{ opacity: 0, scale: 0.94 }}
+        animate={{ opacity: 1, scale: 1 }}
+        transition={SOFT_SPRING}
+        className="flex w-full items-center justify-center gap-4 rounded-3xl bg-emerald-700 px-6 py-5 text-white"
+      >
+        <DrawCheck className="size-14 shrink-0" strokeWidth={3} delay={0.2} />
+        <Bi text={S.tbPass} lang={lang} className="text-3xl font-bold" enClass="text-lg text-white/90" />
+      </motion.div>
     );
   }
   if (tb.attempts > 0) {
     return (
-      <div role="status" className="kiosk-pop w-full rounded-3xl border-2 border-amber-500 bg-amber-50 px-6 py-4 text-center text-amber-900">
+      <motion.div
+        key={tb.attempts}
+        role="status"
+        initial={{ opacity: 0, x: 0 }}
+        animate={{ opacity: 1, x: [0, -8, 8, -6, 6, 0] }}
+        transition={{ duration: 0.9, ease: "easeInOut" }}
+        className="w-full rounded-3xl border-2 border-amber-600 bg-amber-50 px-6 py-4 text-center text-amber-900"
+      >
         <Bi text={S.tbRetry} lang={lang} className="text-2xl font-semibold" enClass="text-base text-amber-800" />
         {tb.attempts >= 2 && (
           <div className="mt-2">
             <Bi text={S.tbFlag} lang={lang} className="text-xl" enClass="text-base text-amber-800" />
           </div>
         )}
-      </div>
+      </motion.div>
     );
   }
   return null;

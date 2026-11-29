@@ -11,6 +11,10 @@ export default function KioskStyles() {
       @keyframes kiosk-dot { 0%,100% { transform: translateY(0); opacity: .5 } 50% { transform: translateY(-10px); opacity: 1 } }
       @keyframes kiosk-fade { from { opacity: 0; transform: translateX(16px) } to { opacity: 1; transform: none } }
       @keyframes kiosk-bar { from { transform: scaleX(0) } to { transform: scaleX(1) } }
+      /* Focus ring for keyboard users (never removed) and Tamil needs more line height. */
+      [data-kiosk] :focus-visible { outline: 4px solid #b45309; outline-offset: 3px; border-radius: 12px }
+      [data-kiosk] [lang="ta"] { line-height: 1.6 }
+      [data-kiosk] [lang="hi"] { line-height: 1.55 }
       .kiosk-breathe { animation: kiosk-breathe 2.6s ease-in-out infinite }
       .kiosk-dot { animation: kiosk-dot .9s ease-in-out infinite }
       .kiosk-fade { animation: kiosk-fade .35s ease-out both }

@@ -3,6 +3,7 @@
 
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { Link, useSearchParams } from "react-router-dom";
+import { AnimatePresence, MotionConfig, motion } from "motion/react";
 import HoldToTalk from "../../components/HoldToTalk";
 import TracePanel from "../../components/TracePanel";
 import KioskStyles from "../../components/kiosk/KioskStyles";
@@ -10,6 +11,7 @@ import { CivicOffers, EligibilityFlow, FeedbackFlow } from "../../components/kio
 import {
   BigButton,
   Bi,
+  DrawCheck,
   EmergencyScreen,
   PromptCard,
   ReadbackCard,
@@ -20,9 +22,10 @@ import {
   YesNoButtons,
   ChoiceButtons,
 } from "../../components/kiosk/Screens";
-import { ChevronIcon, CheckIcon, PlayIcon, TraceIcon, MicIcon } from "../../components/kiosk/icons";
+import { ChevronIcon, PlayIcon, TraceIcon, MicIcon } from "../../components/kiosk/icons";
 import { SERVER_DOWN, S, detectLanguage, roomLabel } from "../../components/kiosk/i18n";
 import { useVoice } from "../../components/kiosk/useVoice";
+import { PRESS_SPRING, SOFT_SPRING, stageVariants } from "../../components/kiosk/motion";
 import { api, LANGUAGES, SAFETY_COPY, type Language, type Sample, type Session, type UtteranceSource } from "../../lib/api";
 import { canListen, startAlarm } from "../../lib/speech";
 import { useStatus } from "../../lib/useStatus";
@@ -304,7 +307,6 @@ export default function Kiosk() {
   } else if (stage && WAITING.has(stage)) {
     body = (
       <>
-      <StageProgress stage="token" lang={lang} />
       <TokenScreen session={session}>
         {stage !== "consult" && <CivicOffers lang={lang} onPick={setCivic} />}
         {stage === "consult" && (
@@ -337,10 +339,15 @@ export default function Kiosk() {
     body = (
       <div className="flex w-full flex-col items-center gap-6 text-center">
         <TeachbackBanner session={session} />
-        <div className="grid size-28 place-items-center rounded-full bg-emerald-100 text-emerald-700">
-          <CheckIcon className="size-16" />
-        </div>
-        <p lang={lang} className="text-4xl font-bold">
+        <motion.div
+          className="grid size-28 place-items-center rounded-full bg-emerald-100 text-emerald-800"
+          initial={{ scale: 0.6, opacity: 0 }}
+          animate={{ scale: 1, opacity: 1 }}
+          transition={SOFT_SPRING}
+        >
+          <DrawCheck className="size-16" strokeWidth={3} delay={0.25} />
+        </motion.div>
+        <p lang={lang} className="text-4xl font-bold leading-snug">
           {S.thankYou[lang]}
         </p>
         {lang !== "en" && <p className="text-lg text-muted">{S.thankYou.en}</p>}
@@ -352,13 +359,15 @@ export default function Kiosk() {
   } else {
     body = (
       <div className="flex w-full flex-col items-center gap-6">
-        <StageProgress stage={stage ?? "consent"} lang={lang} />
         <PromptCard session={session} onReplay={() => void voice.say(session.prompt.text_native)} speaking={voice.state === "speaking"} />
         {stage === "readback" && <ReadbackCard session={session} />}
         {Controls()}
       </div>
     );
   }
+
+  const stageKey = civic ? `civic-${civic}` : !session ? "start" : stage === "emergency" ? "emergency" : stage && WAITING.has(stage) ? "token" : (stage ?? "start");
+  const progressStage = !session || civic || !stage || stage === "emergency" || stage === "teachback" || stage === "done" ? null : WAITING.has(stage) ? "token" : stage;
 
   function Controls() {
     if (!session) return null;
@@ -411,7 +420,8 @@ export default function Kiosk() {
   }
 
   return (
-    <div className="flex min-h-dvh flex-col bg-gradient-to-b from-brand-50 via-white to-white">
+    <MotionConfig reducedMotion="user">
+    <div data-kiosk className="flex min-h-dvh flex-col bg-gradient-to-b from-brand-50 via-white to-white">
       <KioskStyles />
       <header className="sticky top-0 z-30 border-b-2 border-line bg-white/95 backdrop-blur">
         <div className="mx-auto flex max-w-3xl items-center gap-3 px-4 py-3">
@@ -432,7 +442,28 @@ export default function Kiosk() {
           )}
         </div>
       </header>
-      <main className="mx-auto flex w-full max-w-3xl flex-1 flex-col items-center gap-6 px-4 py-6 sm:py-8 lg:max-w-4xl">{body}</main>
+      <main className="mx-auto flex w-full max-w-3xl flex-1 flex-col items-center gap-6 overflow-x-clip px-4 py-6 sm:py-8 lg:max-w-4xl">
+        <AnimatePresence initial={false}>
+          {progressStage && (
+            <motion.div key="progress" className="flex w-full justify-center" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} transition={{ duration: 0.3 }}>
+              <StageProgress stage={progressStage} lang={lang} />
+            </motion.div>
+          )}
+        </AnimatePresence>
+        <AnimatePresence mode="wait" initial={false} custom={stageKey === "emergency"}>
+          <motion.div
+            key={stageKey}
+            custom={stageKey === "emergency"}
+            variants={stageVariants}
+            initial="enter"
+            animate="center"
+            exit="exit"
+            className="flex w-full flex-col items-center"
+          >
+            {body}
+          </motion.div>
+        </AnimatePresence>
+      </main>
       <footer className="border-t-2 border-line bg-surface">
         <div className="mx-auto max-w-3xl px-4 py-3">
           <p className="text-center text-sm text-muted">{SAFETY_COPY}</p>
@@ -450,6 +481,7 @@ export default function Kiosk() {
         </div>
       </footer>
     </div>
+    </MotionConfig>
   );
 }
 
@@ -484,18 +516,22 @@ function StartScreen({
         </p>
       </div>
       <div className="grid w-full gap-4 sm:grid-cols-3">
-        {tiles.map((l) => (
-          <button
+        {tiles.map((l, n) => (
+          <motion.button
             key={l}
             type="button"
             onClick={() => onLang(l)}
-            className="kiosk-rise flex min-h-28 flex-col items-center justify-center gap-0 rounded-[2rem] border-4 border-brand-700 bg-white p-5 shadow-lg transition hover:bg-brand-50 active:scale-[.97] sm:min-h-44"
+            initial={{ opacity: 0, y: 14 }}
+            animate={{ opacity: 1, y: 0 }}
+            whileTap={{ scale: 0.97 }}
+            transition={{ ...PRESS_SPRING, opacity: { duration: 0.4, delay: 0.1 + n * 0.08 }, y: { duration: 0.45, delay: 0.1 + n * 0.08, ease: [0.22, 1, 0.36, 1] } }}
+            className="flex min-h-28 flex-col items-center justify-center gap-0 rounded-[2rem] border-4 border-brand-700 bg-white p-5 shadow-lg transition-colors hover:bg-brand-50 sm:min-h-44"
           >
             <span lang={l} className="text-5xl font-black text-brand-800 sm:text-6xl">
               {LANGUAGES[l].label}
             </span>
             <span className="text-xl text-muted">{LANGUAGES[l].english}</span>
-          </button>
+          </motion.button>
         ))}
       </div>
       {!noMic && (
