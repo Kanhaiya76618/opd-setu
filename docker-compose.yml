@@ -9,10 +9,7 @@ services:
   app:
     build: .
     ports:
-      - "8000:8000"
-    env_file:
-      - path: .env
-        required: false
+      - "${HOST_PORT:-8000}:8000"
     environment:
       SARVAM_API_KEY: ${SARVAM_API_KEY:-}
       GEMINI_API_KEY: ${GEMINI_API_KEY:-}
