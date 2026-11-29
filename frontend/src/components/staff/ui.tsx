@@ -1,8 +1,10 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
+import { motion } from "motion/react";
 import { Link, useLocation } from "react-router-dom";
 import { api, type DepartmentId, type HospitalEvent, type QueueItem } from "../../lib/api";
 import { useHospitalSocket } from "../../lib/ws";
-import { PlayIcon, StopIcon } from "./icons";
+import { PlayIcon } from "./icons";
+import { MotionRoot, SPRING } from "./motion";
 
 const NAV: [string, string][] = [
   ["/doctor", "Doctor"],
@@ -25,6 +27,7 @@ export function StaffShell({
 }) {
   const { pathname } = useLocation();
   return (
+    <MotionRoot>
     <div className="flex min-h-dvh flex-col bg-slate-50">
       <a href="#main" className="sr-only focus:not-sr-only focus:absolute focus:left-2 focus:top-2 focus:z-50 focus:rounded-lg focus:bg-white focus:px-3 focus:py-2">
         Skip to content
@@ -43,9 +46,10 @@ export function StaffShell({
                   key={to}
                   to={to}
                   aria-current={on ? "page" : undefined}
-                  className={`rounded-md px-3 py-1 no-underline transition-colors ${on ? "bg-white text-brand-700 shadow-sm" : "text-muted hover:text-ink"}`}
+                  className={`relative rounded-md px-3 py-1 no-underline transition-colors focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-brand-600 ${on ? "text-brand-700" : "text-muted hover:text-ink"}`}
                 >
-                  {label}
+                  {on && <motion.span layoutId="nav-pill" transition={SPRING} className="absolute inset-0 rounded-md bg-white shadow-sm" />}
+                  <span className="relative">{label}</span>
                 </Link>
               );
             })}
@@ -59,6 +63,7 @@ export function StaffShell({
       </header>
       <main id="main" className="mx-auto w-full max-w-[1500px] flex-1 px-4 py-4">{children}</main>
     </div>
+    </MotionRoot>
   );
 }
 
@@ -146,7 +151,7 @@ export function Badge({ tone = "gray", children }: { tone?: keyof typeof TONES; 
 }
 
 export const btn =
-  "inline-flex items-center justify-center gap-1.5 rounded-lg px-3.5 py-2 text-sm font-semibold transition disabled:cursor-not-allowed disabled:opacity-50";
+  "inline-flex items-center justify-center gap-1.5 rounded-lg px-3.5 py-2 text-sm font-semibold transition active:scale-[0.98] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-600 disabled:cursor-not-allowed disabled:opacity-50";
 export const btnPrimary = `${btn} bg-brand-600 text-white hover:bg-brand-700`;
 export const btnGhost = `${btn} border border-line bg-white text-ink hover:bg-slate-50`;
 export const btnDanger = `${btn} bg-red-700 text-white hover:bg-red-800`;
@@ -162,7 +167,7 @@ export function ClipButton({ clipId, label = "Play patient's recording" }: { cli
     return (
       <span
         title="No recording for this line"
-        className="inline-flex size-7 shrink-0 items-center justify-center rounded-full bg-slate-100 text-slate-300"
+        className="inline-flex size-7 shrink-0 items-center justify-center rounded-full bg-slate-100 text-slate-400"
       >
         <PlayIcon className="size-3.5" />
       </span>
@@ -183,17 +188,42 @@ export function ClipButton({ clipId, label = "Play patient's recording" }: { cli
   };
 
   return (
-    <button
+    <motion.button
       type="button"
       onClick={toggle}
-      aria-label={label}
+      aria-label={playing ? `Stop: ${label}` : label}
+      aria-pressed={playing}
       title={label}
-      className={`inline-flex size-7 shrink-0 items-center justify-center rounded-full text-white transition ${
-        playing ? "bg-amber-600" : "bg-brand-600 hover:bg-brand-700"
+      whileTap={{ scale: 0.9 }}
+      className={`relative inline-flex size-7 shrink-0 items-center justify-center rounded-full text-white transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-600 ${
+        playing ? "bg-amber-700" : "bg-brand-600 hover:bg-brand-700"
       }`}
     >
-      {playing ? <StopIcon className="size-3.5" /> : <PlayIcon className="size-3.5" />}
-    </button>
+      {playing && (
+        <motion.span
+          aria-hidden="true"
+          className="absolute inset-0 rounded-full border-2 border-amber-500"
+          initial={{ scale: 1, opacity: 0.8 }}
+          animate={{ scale: 1.7, opacity: 0 }}
+          transition={{ duration: 1.1, repeat: Infinity, ease: "easeOut" }}
+        />
+      )}
+      {playing ? (
+        <span className="flex h-3.5 items-end gap-[2px]" aria-hidden="true">
+          {[0, 1, 2].map((i) => (
+            <motion.span
+              key={i}
+              className="w-[3px] origin-bottom rounded-sm bg-white"
+              style={{ height: "100%" }}
+              animate={{ scaleY: [0.35, 1, 0.5, 0.9, 0.35] }}
+              transition={{ duration: 0.9, repeat: Infinity, delay: i * 0.15, ease: "easeInOut" }}
+            />
+          ))}
+        </span>
+      ) : (
+        <PlayIcon className="size-3.5" />
+      )}
+    </motion.button>
   );
 }
 

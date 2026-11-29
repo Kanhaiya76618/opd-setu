@@ -1,7 +1,9 @@
 import { useCallback, useEffect, useState } from "react";
+import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import { Link } from "react-router-dom";
 import TracePanel from "../../components/TracePanel";
 import { AlertIcon, CheckIcon, DEPT_ICONS, FileTextIcon, InboxIcon, PrintIcon, RefreshIcon, ShieldIcon, VolumeIcon } from "../../components/staff/icons";
+import { FillBar, SPRING } from "../../components/staff/motion";
 import { playAlarm, unlockAudio } from "../../components/staff/speech";
 import { Badge, btnDanger, btnGhost, Card, Connection, EmptyState, ErrorState, SkeletonRows, StaffShell, timeOf, useQueue } from "../../components/staff/ui";
 import {
@@ -25,15 +27,29 @@ interface Alert extends RedFlagAlert {
 
 function AlertCard({ a, onAck }: { a: Alert; onAck: () => void }) {
   const s = a.session;
+  const reduce = useReducedMotion();
   const flags = a.red_flags.map((r) => r.label_en).join(", ");
   const since = a.card?.since && a.card.since !== "not stated" ? a.card.since : s?.intake.duration_days != null ? `${s.intake.duration_days} day(s)` : s?.intake.complaint_text ?? "not stated";
   const age = a.age != null ? `${a.age} y` : s?.intake.age != null ? `${s.intake.age} y` : s?.intake.age_group ?? "age unknown";
   return (
-    <article
-      className={`overflow-hidden rounded-xl border-2 ${a.acked ? "border-slate-300 bg-slate-50 text-slate-600" : "animate-alarm border-red-600 bg-red-50 text-red-950"}`}
+    <motion.article
+      layout
+      initial={{ opacity: 0, y: -48, scale: 0.94 }}
+      animate={
+        a.acked || reduce
+          ? { opacity: 1, y: 0, scale: 1 }
+          : { opacity: 1, y: 0, scale: 1, boxShadow: ["0 0 0 0 rgba(220,38,38,0.7)", "0 0 0 14px rgba(220,38,38,0)", "0 0 0 0 rgba(220,38,38,0.6)", "0 0 0 10px rgba(220,38,38,0)", "0 0 0 0 rgba(220,38,38,0)"] }
+      }
+      exit={{ opacity: 0, scale: 0.96 }}
+      transition={{ ...SPRING, boxShadow: { duration: 2.4, times: [0, 0.3, 0.5, 0.8, 1] } }}
+      className={`overflow-hidden rounded-xl border-2 ${a.acked ? "border-slate-300 bg-slate-50 text-slate-600" : "border-red-600 bg-red-50 text-red-950"}`}
     >
-      <div className={`flex items-center gap-2 px-4 py-1.5 text-xs font-extrabold uppercase tracking-wider ${a.acked ? "bg-slate-200 text-slate-600" : "bg-red-700 text-white"}`}>
-        {a.acked ? <CheckIcon className="size-4" /> : <AlertIcon className="size-4" />}
+      <div className={`flex items-center gap-2 px-4 py-1.5 text-xs font-extrabold uppercase tracking-wider ${a.acked ? "bg-slate-200 text-slate-700" : "bg-red-700 text-white"}`}>
+        {a.acked ? <CheckIcon className="size-4" /> : (
+          <motion.span animate={reduce ? undefined : { rotate: [0, -14, 14, -10, 10, 0] }} transition={{ duration: 0.8, delay: 0.3 }} className="inline-flex">
+            <AlertIcon className="size-4" />
+          </motion.span>
+        )}
         {a.acked ? "Acknowledged" : "Red flag · act now"}
         <span className="ml-auto font-mono font-medium normal-case tracking-normal tnum">{timeOf(a.ts)}</span>
       </div>
@@ -50,7 +66,7 @@ function AlertCard({ a, onAck }: { a: Alert; onAck: () => void }) {
           </button>
         )}
       </div>
-    </article>
+    </motion.article>
   );
 }
 
@@ -77,7 +93,7 @@ ${g.missing_fields.length ? `<p><b>Missing:</b> ${esc(g.missing_fields.join(", "
 function GrievanceRow({ g }: { g: Grievance }) {
   const pct = Math.round(g.completeness * 100);
   return (
-    <li className="rounded-lg border border-slate-200 bg-white p-3">
+    <motion.li layout initial={{ opacity: 0, y: -10 }} animate={{ opacity: 1, y: 0 }} transition={SPRING} className="rounded-lg border border-slate-200 bg-white p-3">
       <div className="flex flex-wrap items-center gap-2">
         <span className="rounded-md bg-slate-900 px-2 py-0.5 font-mono text-sm font-bold tracking-wide text-white" title="Reference number">{g.id}</span>
         <Badge tone="blue">{g.category}</Badge>
@@ -87,9 +103,9 @@ function GrievanceRow({ g }: { g: Grievance }) {
       </div>
       <div className="mt-2 flex items-center gap-2">
         <div className="h-2 flex-1 overflow-hidden rounded-full bg-slate-200" role="progressbar" aria-valuenow={pct} aria-valuemin={0} aria-valuemax={100} aria-label="Completeness">
-          <div className={`h-full ${pct >= 100 ? "bg-emerald-500" : "bg-amber-500"}`} style={{ width: `${pct}%` }} />
+          <FillBar value={g.completeness} className={pct >= 100 ? "bg-emerald-600" : "bg-amber-600"} />
         </div>
-        <span className="w-10 text-right text-xs font-semibold">{pct}%</span>
+        <span className="w-10 text-right text-xs font-semibold tnum">{pct}%</span>
       </div>
       {g.missing_fields.length > 0 ? (
         <p className="mt-1 text-sm text-amber-800">Cannot be closed yet. Missing: {g.missing_fields.join(", ")}</p>
@@ -97,7 +113,7 @@ function GrievanceRow({ g }: { g: Grievance }) {
         <p className="mt-1 flex items-center gap-1 text-sm text-emerald-700"><CheckIcon className="size-4" />All required details captured.</p>
       )}
       <p className="mt-1 line-clamp-2 text-sm text-slate-600">{g.draft_en}</p>
-    </li>
+    </motion.li>
   );
 }
 
@@ -168,16 +184,18 @@ export default function Desk() {
           {alerts.length === 0 ? (
             <EmptyState icon={<ShieldIcon />} title="No emergencies" hint={`Patients with red flags are sent to ${EMERGENCY_COUNTER} and appear here instantly, with an alarm if sound is on.`} />
           ) : (
-            <div className="space-y-2">
-              {alerts.map((a, i) => (
-                <AlertCard key={`${a.session_id}-${a.ts}-${i}`} a={a} onAck={() => setAlerts((p) => p.map((x) => (x === a ? { ...x, acked: true } : x)))} />
-              ))}
-            </div>
+            <motion.div layout className="space-y-2">
+              <AnimatePresence initial={false}>
+                {alerts.map((a) => (
+                  <AlertCard key={`${a.session_id}-${a.ts}`} a={a} onAck={() => setAlerts((p) => p.map((x) => (x === a ? { ...x, acked: true } : x)))} />
+                ))}
+              </AnimatePresence>
+            </motion.div>
           )}
         </Card>
 
         <div className="grid grid-cols-1 gap-4 xl:grid-cols-[minmax(0,1.1fr)_minmax(0,1fr)]">
-          <Card title="All departments" right={<button type="button" className="text-xs font-semibold text-brand-700 hover:underline" onClick={reload}><RefreshIcon className="mr-1 inline size-3" />Refresh</button>}>
+          <Card title="All departments" right={<button type="button" className="rounded text-xs font-semibold text-brand-700 hover:underline focus-visible:outline-2 focus-visible:outline-brand-600" onClick={reload}><RefreshIcon className="mr-1 inline size-3" />Refresh</button>}>
             <div className="grid grid-cols-2 gap-2 md:grid-cols-4">
               {DEPT_IDS.map((id) => {
                 const mine = items.filter((i) => i.department === id);
@@ -185,14 +203,14 @@ export default function Desk() {
                 const called = mine.filter((i) => i.status === "called").length;
                 const Icon = DEPT_ICONS[id];
                 return (
-                  <Link key={id} to={`/doctor/${id}`} className="rounded-lg border border-slate-200 bg-white p-2.5 text-ink no-underline transition-colors hover:border-brand-600 hover:bg-brand-50">
+                  <Link key={id} to={`/doctor/${id}`} className="rounded-lg border border-slate-200 bg-white p-2.5 text-ink no-underline transition-all hover:-translate-y-0.5 hover:border-brand-600 hover:bg-brand-50 hover:shadow-md focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-600">
                     <div className="flex items-center gap-1.5">
                       <Icon className="size-4 shrink-0 text-brand-700" />
                       <p className="truncate text-sm font-semibold">{DEPARTMENTS[id].name.replace(/ \(.*\)/, "")}</p>
                     </div>
                     <p className="text-xs text-muted">{DEPARTMENTS[id].room}</p>
                     <p className="mt-1 flex items-baseline gap-2">
-                      <span className={`text-3xl font-extrabold leading-none tnum ${waiting === 0 ? "text-slate-300" : ""}`}>{waiting}</span>
+                      <span className={`text-3xl font-extrabold leading-none tnum ${waiting === 0 ? "text-slate-400" : ""}`}>{waiting}</span>
                       <span className="text-xs text-muted">waiting{called ? ` · ${called} in room` : ""}</span>
                     </p>
                   </Link>
@@ -204,14 +222,16 @@ export default function Desk() {
               <EmptyState icon={<InboxIcon />} title="Nothing flagged for review" hint="Low-confidence or rule/LLM disagreement cases land here." />
             ) : (
               <ul className="space-y-1">
+                <AnimatePresence initial={false}>
                 {review.map((r) => (
-                  <li key={r.token} className="flex flex-wrap items-center gap-2 rounded-lg bg-amber-50 px-3 py-1.5 text-sm">
+                  <motion.li key={r.token} layout initial={{ opacity: 0, x: -16 }} animate={{ opacity: 1, x: 0 }} exit={{ opacity: 0 }} className="flex flex-wrap items-center gap-2 rounded-lg bg-amber-50 px-3 py-1.5 text-sm">
                     <strong className="font-mono">{r.token}</strong>
                     <span>{r.patient_name ?? "Patient"}</span>
                     <span className="text-muted">routed to {DEPARTMENTS[r.department].name.replace(/ \(.*\)/, "")}</span>
                     {r.summary_en && <span className="basis-full truncate text-xs text-slate-600">{r.summary_en}</span>}
-                  </li>
+                  </motion.li>
                 ))}
+                </AnimatePresence>
               </ul>
             )}
           </Card>

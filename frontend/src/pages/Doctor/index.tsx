@@ -1,9 +1,11 @@
 import { useCallback, useEffect, useState } from "react";
+import { AnimatePresence, motion } from "motion/react";
 import { Link, Navigate, useNavigate, useParams } from "react-router-dom";
 import TokenCard from "../../components/TokenCard";
 import TracePanel from "../../components/TracePanel";
 import { DEPT_ICONS, InboxIcon, PhoneCallIcon } from "../../components/staff/icons";
 import { Badge, btnPrimary, Card, Connection, EmptyState, ErrorState, SkeletonRows, StaffShell, timeOf, useQueue } from "../../components/staff/ui";
+import { SPRING, fadeUp, staggerParent } from "../../components/staff/motion";
 import { api, ApiError, DEPARTMENTS, type DepartmentId, type QueueItem, type Session } from "../../lib/api";
 import Consult from "./Consult";
 import PlanBuilder from "./PlanBuilder";
@@ -17,14 +19,14 @@ function Picker() {
   const { items } = useQueue();
   return (
     <StaffShell title="Doctor console" subtitle="Choose your department">
-      <div className="grid grid-cols-2 gap-4 md:grid-cols-4">
+      <motion.div variants={staggerParent(0.05)} initial="hidden" animate="show" className="grid grid-cols-2 gap-4 md:grid-cols-4">
         {DEPT_IDS.map((id) => {
           const Icon = DEPT_ICONS[id];
           return (
+            <motion.div key={id} variants={fadeUp} whileHover={{ y: -4 }} whileTap={{ scale: 0.97 }} transition={SPRING}>
             <Link
-              key={id}
               to={`/doctor/${id}`}
-              className="group flex flex-col items-center gap-2 rounded-2xl border border-line bg-white p-6 text-center text-ink no-underline shadow-card transition hover:border-brand-600 hover:bg-brand-50"
+              className="group flex h-full flex-col items-center gap-2 rounded-2xl border border-line bg-white p-6 text-center text-ink no-underline shadow-card transition hover:border-brand-600 hover:bg-brand-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-600"
             >
               <Icon className="size-12 text-brand-700" />
               <span className="text-lg font-bold">{short(id)}</span>
@@ -35,9 +37,10 @@ function Picker() {
                 <b className="text-ink">{items.filter((i) => i.department === id && i.status === "waiting").length}</b> waiting
               </span>
             </Link>
+            </motion.div>
           );
         })}
-      </div>
+      </motion.div>
     </StaffShell>
   );
 }
@@ -138,16 +141,25 @@ function Console({ dept }: { dept: DepartmentId }) {
             {active.length === 0 ? (
               <EmptyState icon={<InboxIcon />} title="No patients waiting" hint="New tokens appear here the moment a patient finishes the kiosk." />
             ) : (
-              <ul className="space-y-2">
+              <motion.ul layout className="relative space-y-2">
+                <AnimatePresence initial={false} mode="popLayout">
                 {active.map((it) => (
-                  <li key={it.token}>
+                  <motion.li
+                    key={it.token}
+                    layout
+                    initial={{ opacity: 0, x: -32, scale: 0.97 }}
+                    animate={{ opacity: 1, x: 0, scale: 1 }}
+                    exit={{ opacity: 0, x: 48, scale: 0.95, transition: { duration: 0.2 } }}
+                    transition={SPRING}
+                  >
                     <button
                       type="button"
                       onClick={() => {
                         setSelected(it.token);
                         setTab("summary");
                       }}
-                      className={`block w-full rounded-2xl text-left ${selected === it.token ? "ring-2 ring-brand-600" : ""}`}
+                      aria-pressed={selected === it.token}
+                      className={`block w-full rounded-2xl text-left transition-shadow focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-600 ${selected === it.token ? "ring-2 ring-brand-600" : "hover:shadow-md"}`}
                     >
                       <TokenCard
                         token={it.token}
@@ -163,16 +175,17 @@ function Console({ dept }: { dept: DepartmentId }) {
                       {it.status === "waiting" && (
                         <button
                           type="button"
-                          className="ml-auto font-semibold text-brand-700 hover:underline"
+                          className="ml-auto rounded px-1 py-0.5 font-semibold text-brand-700 hover:underline focus-visible:outline-2 focus-visible:outline-brand-600"
                           onClick={() => void call(it.token)}
                         >
                           Call
                         </button>
                       )}
                     </p>
-                  </li>
+                  </motion.li>
                 ))}
-              </ul>
+                </AnimatePresence>
+              </motion.ul>
             )}
           </Card>
         </aside>
@@ -196,14 +209,23 @@ function Console({ dept }: { dept: DepartmentId }) {
                     role="tab"
                     aria-selected={tab === id}
                     onClick={() => setTab(id)}
-                    className={`-mb-px border-b-2 px-4 py-2.5 text-sm font-semibold transition-colors ${
-                      tab === id ? "border-brand-600 text-brand-700" : "border-transparent text-muted hover:text-ink"
+                    className={`relative px-4 py-2.5 text-sm font-semibold transition-colors focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-brand-600 ${
+                      tab === id ? "text-brand-700" : "text-muted hover:text-ink"
                     }`}
                   >
                     {label}
+                    {tab === id && <motion.span layoutId="doctor-tab-underline" transition={SPRING} className="absolute inset-x-0 -bottom-px h-0.5 rounded bg-brand-600" />}
                   </button>
                 ))}
               </div>
+              <AnimatePresence mode="wait" initial={false}>
+              <motion.div
+                key={`${current.token}-${tab}`}
+                initial={{ opacity: 0, y: 8 }}
+                animate={{ opacity: 1, y: 0 }}
+                exit={{ opacity: 0, transition: { duration: 0.1 } }}
+                transition={{ duration: 0.22 }}
+              >
               {tab === "summary" && <Summary item={current} session={session} />}
               {tab === "consult" &&
                 (session ? (
@@ -226,6 +248,8 @@ function Console({ dept }: { dept: DepartmentId }) {
                   <TracePanel sessionId={current.session_id} />
                 </Card>
               )}
+              </motion.div>
+              </AnimatePresence>
             </>
           )}
         </section>

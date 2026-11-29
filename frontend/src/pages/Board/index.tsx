@@ -1,7 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import { AnimatePresence, motion } from "motion/react";
 import { Link } from "react-router-dom";
 import TokenCard from "../../components/TokenCard";
 import { BellIcon, DEPT_ICONS, VolumeIcon } from "../../components/staff/icons";
+import { MotionRoot, SPRING } from "../../components/staff/motion";
 import { playChime, speakText, unlockAudio } from "../../components/staff/speech";
 import { api, DEPARTMENTS, EMERGENCY_COUNTER, type DepartmentId, type Language, type QueueItem } from "../../lib/api";
 import { useHospitalSocket } from "../../lib/ws";
@@ -100,6 +102,7 @@ export default function Board() {
   const now = new Date();
 
   return (
+    <MotionRoot>
     <div className="flex min-h-dvh flex-col bg-night text-white">
       {!enabled && (
         <div className="fixed inset-0 z-50 flex flex-col items-center justify-center gap-6 bg-night/95 p-8 text-center">
@@ -134,11 +137,17 @@ export default function Board() {
               const Icon = DEPT_ICONS[id];
               const fresh = !!now && flash === now.token;
               return (
-                <div
+                <motion.div
                   key={id}
-                  className={`flex items-center gap-5 rounded-3xl border-2 p-5 ${
+                  animate={
                     fresh
-                      ? "animate-call-in border-amber-400 bg-amber-400/20"
+                      ? { scale: [1, 1.04, 1], boxShadow: ["0 0 0 0 rgba(251,191,36,0.85)", "0 0 0 30px rgba(251,191,36,0)", "0 0 0 0 rgba(251,191,36,0)"] }
+                      : { scale: 1, boxShadow: "0 0 0 0 rgba(251,191,36,0)" }
+                  }
+                  transition={{ duration: 1.3, ease: "easeOut" }}
+                  className={`flex items-center gap-5 rounded-3xl border-2 p-5 transition-colors duration-500 ${
+                    fresh
+                      ? "border-amber-400 bg-amber-400/20"
                       : now
                         ? "border-emerald-500/60 bg-emerald-500/10"
                         : "border-white/10 bg-night-2"
@@ -149,14 +158,26 @@ export default function Board() {
                     <p className="text-xl font-semibold leading-snug text-slate-300">
                       {DEPARTMENTS[id].room} · {DEPARTMENTS[id].name.replace(/ \(.*\)/, "")}
                     </p>
-                    <p className={`whitespace-nowrap font-mono text-6xl font-extrabold leading-tight tnum ${now ? "text-white" : "text-slate-700"}`}>
-                      {now ? now.token : "——"}
-                    </p>
-                    <p className="text-lg text-slate-400">
-                      {next ? <>Next: <span className="font-mono font-bold text-slate-200 tnum">{next.token}</span></> : "No one waiting"}
+                    <div className="relative h-[1.2em] text-6xl leading-tight [perspective:700px]">
+                      <AnimatePresence initial={false} mode="popLayout">
+                        <motion.p
+                          key={now ? now.token : "none"}
+                          initial={{ rotateX: -90, scale: 0.6, opacity: 0 }}
+                          animate={{ rotateX: 0, scale: 1, opacity: 1 }}
+                          exit={{ rotateX: 90, scale: 0.8, opacity: 0, transition: { duration: 0.2 } }}
+                          transition={{ type: "spring", stiffness: 260, damping: 18 }}
+                          style={{ transformOrigin: "50% 50%" }}
+                          className={`absolute inset-0 whitespace-nowrap font-mono font-extrabold tnum ${now ? "text-white" : "text-slate-600"}`}
+                        >
+                          {now ? now.token : "——"}
+                        </motion.p>
+                      </AnimatePresence>
+                    </div>
+                    <p className="text-lg text-slate-300">
+                      {next ? <>Next: <span className="font-mono font-bold text-white tnum">{next.token}</span></> : "No one waiting"}
                     </p>
                   </div>
-                </div>
+                </motion.div>
               );
             })}
           </div>
@@ -165,14 +186,24 @@ export default function Board() {
         <aside aria-label="Next up" className="rounded-3xl bg-night-2 p-6 ring-1 ring-white/10">
           <h2 className="mb-4 text-3xl font-bold text-amber-300">Next up <span lang="hi" className="text-xl font-normal text-slate-400">· अगला · <span lang="ta">அடுத்து</span></span></h2>
           {waiting.length === 0 ? (
-            <p className="text-2xl text-slate-400">No one waiting.</p>
+            <p className="text-2xl text-slate-300">No one waiting.</p>
           ) : (
-            <ul className="space-y-3 text-ink">
-              {waiting.slice(0, 6).map((w, i) => (
-                <li key={w.token} className={i === 0 ? "ring-4 ring-amber-400/70 rounded-2xl" : undefined}>
-                  <TokenCard token={w.token} department={w.department} room={w.room} />
-                </li>
-              ))}
+            <ul className="relative space-y-3 text-ink">
+              <AnimatePresence initial={false} mode="popLayout">
+                {waiting.slice(0, 6).map((w, i) => (
+                  <motion.li
+                    key={w.token}
+                    layout
+                    initial={{ opacity: 0, x: 40 }}
+                    animate={{ opacity: 1, x: 0 }}
+                    exit={{ opacity: 0, x: -60, transition: { duration: 0.25 } }}
+                    transition={SPRING}
+                    className={i === 0 ? "rounded-2xl ring-4 ring-amber-400/70" : undefined}
+                  >
+                    <TokenCard token={w.token} department={w.department} room={w.room} />
+                  </motion.li>
+                ))}
+              </AnimatePresence>
             </ul>
           )}
           {waiting.length > 6 && <p className="mt-3 text-xl text-slate-400 tnum">+ {waiting.length - 6} more</p>}
@@ -194,5 +225,6 @@ export default function Board() {
         </div>
       </footer>
     </div>
+    </MotionRoot>
   );
 }

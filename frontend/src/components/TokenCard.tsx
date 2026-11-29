@@ -4,7 +4,7 @@ import { DEPT_ICONS } from "./staff/icons";
 const STATUS: Record<TokenStatus, { label: string; cls: string }> = {
   waiting: { label: "Waiting", cls: "bg-slate-100 text-slate-700" },
   called: { label: "Called", cls: "bg-emerald-100 text-emerald-800" },
-  done: { label: "Done", cls: "bg-slate-200 text-slate-500" },
+  done: { label: "Done", cls: "bg-slate-200 text-slate-700" },
 };
 
 interface TokenCardProps {
@@ -30,12 +30,15 @@ export default function TokenCard({ token, department, room, status, size = "sm"
       <Icon className={`${lg ? "size-16" : "size-8"} shrink-0 text-brand-700`} />
       <div className="min-w-0 flex-1">
         <p className={`font-mono font-extrabold leading-none tracking-tight ${lg ? "text-7xl" : "text-2xl"}`}>{token}</p>
-        <p className={`mt-1 truncate text-muted ${lg ? "text-3xl" : "text-sm"}`}>
-          {DEPARTMENTS[department].name.replace(/ \(.*\)/, "")} · <strong className="text-ink">{room}</strong>
+        {/* Department may truncate; the room never does (it is what the patient walks to). */}
+        <p className={`mt-1 flex min-w-0 items-baseline gap-1.5 text-muted ${lg ? "text-3xl" : "text-sm"}`}>
+          <span className="min-w-0 truncate" title={DEPARTMENTS[department].name}>{DEPARTMENTS[department].name.replace(/ \(.*\)/, "")}</span>
+          <span aria-hidden="true">·</span>
+          <strong className="shrink-0 whitespace-nowrap text-ink">{room}</strong>
         </p>
       </div>
       {status && (
-        <span className={`rounded-full px-2.5 py-0.5 text-xs font-semibold ${STATUS[status].cls}`}>
+        <span className={`shrink-0 rounded-full px-2.5 py-0.5 text-xs font-semibold ${STATUS[status].cls}`}>
           {STATUS[status].label}
         </span>
       )}

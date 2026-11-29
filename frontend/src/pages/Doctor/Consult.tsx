@@ -1,8 +1,10 @@
+import { AnimatePresence, motion } from "motion/react";
 import { useRef, useState } from "react";
 import { api, isKeyNotSet, LANGUAGES, type Language } from "../../lib/api";
 import { MicIcon } from "../../components/Icons";
 import { VolumeIcon } from "../../components/staff/icons";
 import { listenOnce, speakText } from "../../components/staff/speech";
+import { SPRING } from "../../components/staff/motion";
 import { btnGhost, btnPrimary, Card } from "../../components/staff/ui";
 import { PHRASES } from "./phrases";
 
@@ -109,13 +111,22 @@ export default function Consult({ sessionId, lang }: { sessionId: string; lang: 
       <Card title="Captions" right={busy && <span className="text-xs text-muted">{busy}</span>}>
         <div className="grid max-h-[30rem] min-h-[18rem] gap-2 overflow-y-auto">
           {lines.length === 0 && <p className="py-8 text-center text-sm text-muted">Conversation will appear here. Add what the patient said, or speak as the doctor.</p>}
+          <AnimatePresence initial={false}>
           {lines.map((l, i) => (
-            <div key={i} className={`max-w-[88%] rounded-xl px-3 py-2 ${l.who === "patient" ? "bg-sky-50" : "ml-auto bg-brand-50"}`}>
+            <motion.div
+              key={i}
+              layout
+              initial={{ opacity: 0, y: 14, x: l.who === "patient" ? -16 : 16, scale: 0.96 }}
+              animate={{ opacity: 1, y: 0, x: 0, scale: 1 }}
+              transition={SPRING}
+              className={`max-w-[88%] rounded-xl px-3 py-2 ${l.who === "patient" ? "bg-sky-50" : "ml-auto bg-brand-50"}`}
+            >
               <p className="text-xs font-semibold uppercase text-muted">{l.who}</p>
               <p lang={lang} className="text-lg leading-snug">{l.native}</p>
               {l.native !== l.en && <p className="text-sm text-slate-600">{l.en}</p>}
-            </div>
+            </motion.div>
           ))}
+          </AnimatePresence>
           <div ref={endRef} />
         </div>
       </Card>
@@ -127,7 +138,7 @@ export default function Consult({ sessionId, lang }: { sessionId: string; lang: 
               key={p.en}
               type="button"
               onClick={() => void template(i)}
-              className="flex items-start gap-2 rounded-lg border border-line bg-white px-3 py-2 text-left hover:border-brand-600 hover:bg-brand-50"
+              className="flex items-start gap-2 rounded-lg border border-line bg-white px-3 py-2 text-left transition-colors hover:border-brand-600 hover:bg-brand-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-600 active:scale-[0.98]"
             >
               <VolumeIcon className="mt-0.5 size-4 shrink-0 text-brand-700" />
               <span>

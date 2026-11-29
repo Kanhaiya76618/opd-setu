@@ -1,6 +1,8 @@
+import { motion } from "motion/react";
 import { useEffect, useState, type ReactNode } from "react";
 import { api, DEPARTMENTS, type DoctorSummary, type Intake } from "../../lib/api";
 import { AlertIcon, ClockIcon, FlagIcon, PlayIcon } from "../../components/staff/icons";
+import { SPRING, slideIn, staggerParent } from "../../components/staff/motion";
 import { Badge, Card, ClipButton, ErrorState, SkeletonRows } from "../../components/staff/ui";
 import type { QueueItem, Session } from "../../lib/api";
 
@@ -31,11 +33,11 @@ function clipForTurn(fields: Intake, index: number): string | null {
 
 function Row({ label, clipId, children, empty }: { label: string; clipId: string | null; children: ReactNode; empty?: boolean }) {
   return (
-    <div className="flex items-start gap-3 border-b border-slate-100 py-2.5 last:border-0">
+    <motion.div variants={slideIn} className="flex items-start gap-3 border-b border-slate-100 py-2.5 last:border-0">
       <ClipButton clipId={clipId} label={`Play patient's words: ${label}`} />
       <div className="w-28 shrink-0 pt-0.5 text-xs font-semibold uppercase tracking-wide text-muted">{label}</div>
-      <div className={`min-w-0 flex-1 text-base ${empty ? "text-slate-400" : "font-medium"}`}>{children}</div>
-    </div>
+      <div className={`min-w-0 flex-1 text-base ${empty ? "text-slate-500" : "font-medium"}`}>{children}</div>
+    </motion.div>
   );
 }
 
@@ -65,13 +67,13 @@ export default function Summary({ item, session }: { item: QueueItem; session: S
   return (
     <div className="space-y-4">
       {summary.red_flags.length > 0 && (
-        <div role="alert" className="flex items-start gap-3 rounded-xl border-2 border-red-600 bg-red-50 p-3 text-red-900">
+        <motion.div initial={{ opacity: 0, y: -16, scale: 0.97 }} animate={{ opacity: 1, y: 0, scale: 1 }} transition={SPRING} role="alert" className="flex items-start gap-3 rounded-xl border-2 border-red-600 bg-red-50 p-3 text-red-900">
           <AlertIcon className="mt-0.5 size-6 shrink-0" />
           <div>
             <p className="font-bold">Red flags recorded</p>
             <p>{summary.red_flags.map((r) => `${r.label_en} (“${r.matched}”)`).join(" · ")}</p>
           </div>
-        </div>
+        </motion.div>
       )}
 
       <Card
@@ -114,6 +116,7 @@ export default function Summary({ item, session }: { item: QueueItem; session: S
           </div>
         )}
 
+        <motion.div variants={staggerParent(0.06, 0.1)} initial="hidden" animate="show">
         <Row label="Complaint" clipId={clipFor(f, "complaint") ?? clipForTurn(f, 1)} empty={!f.complaint_text}>
           {orDash(
             <>
@@ -139,7 +142,7 @@ export default function Summary({ item, session }: { item: QueueItem; session: S
               {f.severity_1to5} / 5
               <span className="flex gap-0.5" aria-hidden="true">
                 {[1, 2, 3, 4, 5].map((n) => (
-                  <span key={n} className={`h-2.5 w-5 rounded-sm ${n <= (f.severity_1to5 ?? 0) ? (f.severity_1to5! >= 4 ? "bg-red-500" : "bg-amber-500") : "bg-slate-200"}`} />
+                  <motion.span key={n} initial={{ scaleX: 0 }} animate={{ scaleX: 1 }} transition={{ delay: 0.3 + n * 0.07, duration: 0.25 }} className={`h-2.5 w-5 origin-left rounded-sm ${n <= (f.severity_1to5 ?? 0) ? (f.severity_1to5! >= 4 ? "bg-red-500" : "bg-amber-500") : "bg-slate-200"}`} />
                 ))}
               </span>
             </span>
@@ -159,6 +162,7 @@ export default function Summary({ item, session }: { item: QueueItem; session: S
           .map(([k, v]) => (
             <Row key={k} label={k.replace(/_/g, " ")} clipId={clipFor(f, k)}>{String(v)}</Row>
           ))}
+        </motion.div>
       </Card>
 
       <Card title="Patient's own words">

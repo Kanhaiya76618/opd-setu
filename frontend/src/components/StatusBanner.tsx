@@ -1,3 +1,4 @@
+import { motion } from "motion/react";
 import type { StatusResponse } from "../lib/api";
 import { useStatus } from "../lib/useStatus";
 
@@ -52,7 +53,10 @@ export default function StatusBanner() {
   const noKeys = headline === NO_KEYS_HEADLINE;
 
   return (
-    <section
+    <motion.section
+      initial={{ opacity: 0, y: 8 }}
+      animate={{ opacity: 1, y: 0 }}
+      transition={{ duration: 0.3 }}
       role="status"
       aria-live="polite"
       className={`rounded-2xl border-2 px-5 py-4 ${
@@ -74,6 +78,6 @@ export default function StatusBanner() {
           OpenAI.
         </p>
       )}
-    </section>
+    </motion.section>
   );
 }

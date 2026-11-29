@@ -1,6 +1,7 @@
 import type { ReactNode } from "react";
 import { Link } from "react-router-dom";
 import { SAFETY_COPY } from "../lib/api";
+import { MotionRoot } from "./staff/motion";
 
 interface PageShellProps {
   title: string;
@@ -12,6 +13,7 @@ interface PageShellProps {
 /** Common page frame: header with a home link, main content, safety footer. */
 export default function PageShell({ title, subtitle, children }: PageShellProps) {
   return (
+    <MotionRoot>
     <div className="flex min-h-dvh flex-col">
       <header className="border-b-2 border-line bg-white">
         <div className="mx-auto flex max-w-6xl flex-wrap items-center gap-x-6 gap-y-2 px-4 py-3 sm:px-6">
@@ -30,5 +32,6 @@ export default function PageShell({ title, subtitle, children }: PageShellProps)
         <p className="mx-auto max-w-6xl px-4 py-3 text-base text-muted sm:px-6">{SAFETY_COPY}</p>
       </footer>
     </div>
+    </MotionRoot>
   );
 }
