@@ -283,7 +283,7 @@ export const DEPARTMENTS: Record<DepartmentId, { code: string; room: string; nam
 export const EMERGENCY_COUNTER = "Counter 1";
 
 export const SAFETY_COPY =
-  "OPD Setu does not diagnose. It helps you reach the right doctor and understand their advice.";
+  "OPD Setu does not diagnose or prescribe. Research prototype, not a medical device.";
 
 // ---------------------------------------------------------------------------- client
 

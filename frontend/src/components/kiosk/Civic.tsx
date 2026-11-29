@@ -173,7 +173,7 @@ h1{font-size:1.4rem}.ref{font-size:2rem;font-weight:800;letter-spacing:.05em}pre
 <p>Category: ${esc(g.category)} &middot; Completeness: ${Math.round(g.completeness * 100)}% &middot; Status: ${esc(g.status)}</p>
 <h2>${lang === "en" ? "Complaint" : "புகார் / शिकायत"}</h2><pre>${esc(g.draft_native || g.draft_en)}</pre>
 ${g.draft_native && lang !== "en" ? `<h2>English</h2><pre>${esc(g.draft_en)}</pre>` : ""}
-<small>${esc(new Date(g.created_at).toLocaleString())}. OPD Setu does not diagnose.</small>
+<small>${esc(new Date(g.created_at).toLocaleString())}. OPD Setu does not diagnose or prescribe. Research prototype, not a medical device.</small>
 <script>window.onload=()=>window.print()</script></body></html>`);
   w.document.close();
 }

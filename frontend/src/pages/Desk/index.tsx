@@ -85,7 +85,7 @@ h1{font-size:22px;border-bottom:3px solid #0f766e;padding-bottom:6px}table{borde
 ${g.missing_fields.length ? `<p><b>Missing:</b> ${esc(g.missing_fields.join(", "))}</p>` : ""}
 <h3>Grievance (English)</h3><div class="draft">${esc(g.draft_en)}</div>
 <h3>Patient's language</h3><div class="draft">${esc(g.draft_native)}</div>
-<small>OPD Setu does not diagnose. It helps you reach the right doctor and understand their advice.</small>
+<small>OPD Setu does not diagnose or prescribe. Research prototype, not a medical device.</small>
 <script>window.onload=()=>window.print()</script></body></html>`);
   w.document.close();
 }

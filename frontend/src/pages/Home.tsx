@@ -217,7 +217,7 @@ export default function Home() {
 
       <footer className="border-t border-line bg-white">
         <p className="mx-auto max-w-6xl px-4 py-4 text-sm text-muted sm:px-6">
-          {SAFETY_COPY} Open this page at <strong>http://localhost:8000</strong> in Chrome so the microphone works.
+          {SAFETY_COPY} Open this page on <strong>localhost</strong> in Chrome so the microphone works.
         </p>
       </footer>
     </div>

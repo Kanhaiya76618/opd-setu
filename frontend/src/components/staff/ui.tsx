@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { motion } from "motion/react";
 import { Link, useLocation } from "react-router-dom";
-import { api, type DepartmentId, type HospitalEvent, type QueueItem } from "../../lib/api";
+import { api, SAFETY_COPY, type DepartmentId, type HospitalEvent, type QueueItem } from "../../lib/api";
 import { useHospitalSocket } from "../../lib/ws";
 import { PlayIcon } from "./icons";
 import { MotionRoot, SPRING } from "./motion";
@@ -62,6 +62,9 @@ export function StaffShell({
         </div>
       </header>
       <main id="main" className="mx-auto w-full max-w-[1500px] flex-1 px-4 py-4">{children}</main>
+      <footer className="border-t border-line bg-white">
+        <p className="mx-auto max-w-[1500px] px-4 py-2 text-sm text-muted">{SAFETY_COPY}</p>
+      </footer>
     </div>
     </MotionRoot>
   );
