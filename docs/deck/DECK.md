@@ -185,7 +185,7 @@ Notes: Each stage gates on the previous stage's safety review. We do not scale a
 
 **Section: Team and ask.**
 
-- **Built by** the OPD Setu team, during the hackathon, with **Wispr Flow** for dictation and Claude Code and Codex as AI coding tools.
+- **Built by** the OPD Setu team during the hackathon, with Claude Code and Codex as AI coding tools.
 - **We ask for:**
   - one pilot OPD willing to host a supervised kiosk lane
   - a Tamil-speaking clinician and a native-speaker reviewer for the language and red-flag rules

@@ -42,7 +42,7 @@ Narration is about 260 words for 2:45 (about 95 words a minute, with silent stre
 - No accuracy numbers, no "works in N languages", no pilot or hospital endorsement.
 - Scheme lookup and grievance register are mock connectors. Do not say "filed with the government".
 - The play buttons exist only for answers recorded with the microphone.
-- Wispr Flow was used for building, not inside the product.
+- Wispr Flow was used for building, not inside the product. **Keep the 2:00 Wispr beat only if you really recorded yourself building with Flow; otherwise cut it and say nothing about Flow.**
 
 ## Recording checklist
 
