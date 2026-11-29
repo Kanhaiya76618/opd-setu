@@ -1,60 +1,199 @@
-"""IntakeAgent (ARCHITECTURE section 7): rules lexicon always, plus LLM when available. STUB.
+"""IntakeAgent (ARCHITECTURE section 7): rules lexicon always, plus LLM when available.
 
 `extract(ctx, text, lang) -> IntakeDelta`
-- Always run the rules lexicon (`clinical/lexicon.py`): symptoms, body site, duration,
-  severity, medicines, allergies, age, pregnancy, in ta/hi/en incl. romanised.
-- If `ctx.providers.llm()` is not None, ask it for JSON (timeout 4 s) and merge:
-  rules win on conflicts for numbers parsed with high confidence (`IntakeDelta.confidence`).
-- Any LLM failure -> rules-only result. Call `ctx.trace(...)` with decided_by
-  "rules" | "llm" | "rules+llm".
+- Rules (`clinical/lexicon.py`): symptoms (phrases + "body site + pain word"), body site,
+  duration, severity, medicines, allergies (negation-aware), pregnancy, age/age group, and the
+  name when the stage asks for it. Corrections such as "illa, naalu naal" give duration 4;
+  the engine strips the "illa" and applies the delta.
+- If `ctx.providers.llm()` exists, ask for the same fields as strict JSON (4 s timeout) and
+  merge: rules win on confidently parsed numbers; rule-found symptoms are never dropped; the
+  LLM may only add symptom codes from the lexicon. Any LLM failure -> rules-only result.
+- decided_by: "rules" | "llm" | "rules+llm". The LLM never sees or touches red flags.
 """
 
 from __future__ import annotations
 
+import re
+
+from ..clinical import lexicon
 from ..models import IntakeDelta, Language
 from ..orchestrator.trace import AgentContext
-from ..clinical import lexicon
 from ..providers import rules
 
-_MEDS = {"metformin": ["metformin", "sugar maathirai", "sugar tablet", "சுகர் மாத்திரை", "शुगर की गोली"], "amlodipine": ["amlodipine", "bp tablet", "பிபி மாத்திரை", "बीपी की गोली"]}
+_PREGNANT = ["pregnant", "pregnancy", "karpam", "karppam", "கர்ப்ப", "garbh", "गर्भ", "pet se", "पेट से", "maasama irukken"]
+_NOT_PREGNANT = ["not pregnant", "karpam illa", "karppam illa", "கர்ப்பம் இல்லை", "pregnant nahi", "garbhvati nahi", "गर्भवती नहीं"]
+_CHILD_WORDS = ["kuzhandhai", "kuzhanthai", "குழந்தை", "paiyan", "ponnu", "bachcha", "bachchi", "बच्चा", "बच्ची", "beta", "beti", "my son", "my daughter", "child"]
+_NAME_PATTERNS = [
+    r"(?:my name is|i am|name is|this is)\s+([A-Za-z][A-Za-z.]+(?:\s+[A-Za-z][A-Za-z.]+)?)",
+    r"(?:mera naam|naam)\s+([A-Za-z]+)",
+    r"(?:मेरा नाम|नाम)\s+([ऀ-ॿ]+)",
+    r"(?:en peyar|en per|en pēr|peyar|per)\s+([A-Za-z]+)",
+    r"(?:என் பெயர்|என் பேர்|பெயர்|பேரு|பேர்)\s+([஀-௿]+)",
+]
+_NAME_STOP = {"hai", "है", "irukku", "age", "vayasu", "umar", "என்ன"}
+_NUMBER_SCALE = re.compile(r"(\d+(?:\.\d+)?)\s*(?:/|out of|में से|il)\s*(5|10)\b")
 
-def _rule_delta(text: str) -> IntakeDelta:
-    d = IntakeDelta()
-    for code, languages in lexicon.SYMPTOMS.items():
-        if any(lexicon.matches(text, form) for forms in languages.values() for form in forms): d.symptoms.append(code)
-    for site, languages in lexicon.BODY_SITES.items():
-        if any(lexicon.matches(text, form) for forms in languages.values() for form in forms): d.body_site = site; break
-    d.duration_days = rules.parse_duration_days(text)
-    n = rules.parse_number(text)
-    if any(w in lexicon.normalise(text).split() for w in ("severe", "very", "கடுமை", "romba", "bahut")) and n is None: d.severity_1to5 = 5
-    elif n is not None and any(x in lexicon.normalise(text) for x in ("severity", "pain", "vali", "dard", "1", "2", "3", "4", "5")): d.severity_1to5 = max(1, min(5, round(n)))
-    d.age = rules.parse_age(text)
-    d.age_group = rules.age_group(d.age)  # type: ignore[assignment]
+
+def _masked(text: str) -> str:
+    """Hide words that the duration parser would misread ("மாத்திரை" is not "மாதம்")."""
+    return " ".join(w for w in text.split() if not lexicon.normalise(w).startswith(lexicon.NOT_DURATION_PREFIXES))
+
+
+def _symptoms(text: str) -> tuple[list[str], str | None]:
+    found = [code for code, langs in lexicon.SYMPTOMS.items()
+             if any(lexicon.matches(text, form) for forms in langs.values() for form in forms)]
+    site = next((s for s, langs in lexicon.BODY_SITES.items()
+                 if any(lexicon.matches(text, form) for forms in langs.values() for form in forms)), None)
+    if site and lexicon.find_any(text, lexicon.PAIN_WORDS):
+        combo = lexicon.SITE_PAIN_SYMPTOM.get(site)
+        if combo and combo not in found:
+            found.append(combo)
+    # a more specific code wins over the generic one it contains
+    if "knee_pain" in found and "joint_pain" in found and not lexicon.find_any(text, ["mootu", "moottu", "jod", "joint", "மூட்டு"]):
+        found.remove("joint_pain")
+    return found, site
+
+
+def _severity(text: str, asked_severity: bool) -> int | None:
     low = lexicon.normalise(text)
-    for med, forms in _MEDS.items():
-        if any(lexicon.matches(text, form) for form in forms): d.medicines.append(med)
-    if any(x in low for x in ("pregnant", "karpam", "கர்ப்ப", "garbh", "गर्भ")): d.pregnant = True
-    if any(x in low for x in ("allergy", "allerg", "ஒவ்வாமை", "एलर्जी")) and not rules.is_no(text):
-        d.allergies.append("reported allergy")
-    for field in ("duration_days", "age", "severity_1to5"):
-        if getattr(d, field) is not None: d.confidence[field] = 1.0
+    scale = _NUMBER_SCALE.search(low)
+    if scale:
+        n, top = float(scale.group(1)), int(scale.group(2))
+        return max(1, min(5, round(n if top == 5 else n / 2)))
+    if not asked_severity:
+        return 5 if lexicon.find_any(text, lexicon.SEVERITY_WORDS[5]) else None
+    n = rules.parse_number(low)
+    if n is not None and 0 <= n <= 10:
+        return max(1, min(5, round(n if n <= 5 else n / 2)))
+    for level in (5, 1, 4, 3, 2):  # longest / most specific phrases first
+        if lexicon.find_any(text, lexicon.SEVERITY_WORDS[level]):
+            return level
+    return None
+
+
+def _name(text: str) -> str | None:
+    for pattern in _NAME_PATTERNS:
+        m = re.search(pattern, text, flags=re.IGNORECASE)
+        if m:
+            name = m.group(1).strip(" .,।")
+            if name.lower() not in _NAME_STOP:
+                return name[:1].upper() + name[1:] if name.isascii() else name
+    return None
+
+
+def _current_question(ctx: AgentContext) -> str | None:
+    s = ctx.session
+    if not s or s.stage != "followups":
+        return None
+    return (s.intake.extra.get("current_question") or {}).get("id")
+
+
+def rule_delta(text: str, stage: str | None = None, question: str | None = None) -> IntakeDelta:
+    d = IntakeDelta()
+    d.symptoms, d.body_site = _symptoms(text)
+    negated = lexicon.has_negation(text)
+
+    d.age = rules.parse_age(lexicon.normalise(text))
+    duration = rules.parse_duration_days(_masked(lexicon.normalise(text)))
+    if duration is not None and d.age is not None and duration in (d.age, d.age * 365):
+        duration = None  # "35 saal" is the age, not the duration
+    d.duration_days = duration
+    d.severity_1to5 = _severity(text, question == "severity")
+    if d.age is not None:
+        d.age_group = rules.age_group(d.age)  # type: ignore[assignment]
+    elif lexicon.find_any(text, _CHILD_WORDS) and stage in (None, "name", "complaint"):
+        d.age_group = "child"
+
+    for med, forms in lexicon.MEDICINES.items():
+        if lexicon.find_any(text, forms):
+            d.medicines.append(med)
+
+    allergy_context = question == "allergies" or lexicon.find_any(text, lexicon.ALLERGY_WORDS)
+    if allergy_context and not negated:
+        named = [name for name, forms in lexicon.ALLERGENS.items() if lexicon.find_any(text, forms)]
+        if named:
+            d.allergies.extend(named)
+        elif lexicon.find_any(text, lexicon.ALLERGY_WORDS):
+            d.allergies.append("allergy reported (details not clear)")
+
+    if lexicon.find_any(text, _NOT_PREGNANT):
+        d.pregnant = False
+    elif lexicon.find_any(text, _PREGNANT):
+        d.pregnant = not negated
+
+    if question == "gm_chronic":
+        found = [c for c, forms in lexicon.CHRONIC_CONDITIONS.items() if lexicon.find_any(text, forms)]
+        if found:
+            d.extra["chronic_illness"] = ", ".join(found)
+        elif not negated:
+            d.extra["chronic_illness"] = text.strip()[:120]
+    elif question == "eye_one_or_both":
+        both = lexicon.find_any(text, ["both", "rendu", "ரெண்டு", "dono", "दोनों", "donon"])
+        d.extra["eye_one_or_both"] = "both eyes" if both else text.strip()[:60]
+
+    if stage in ("name", "readback"):
+        d.name = _name(text)
+
+    for f in ("duration_days", "age", "severity_1to5"):
+        if getattr(d, f) is not None:
+            d.confidence[f] = 0.95
+    if d.symptoms:
+        d.confidence["symptoms"] = 0.9
     return d
 
 
+_LLM_SYSTEM = (
+    "You extract structured intake fields from one patient utterance (Tamil, Hindi or English, possibly romanised). "
+    "Return only JSON with keys: symptoms (list of codes from: {codes}), body_site, duration_days (number), "
+    "severity_1to5 (int), medicines (list), allergies (list), pregnant (bool or null), age (int or null). "
+    "Do not diagnose. Do not judge urgency. Use null when not stated."
+)
+
+
 async def extract(ctx: AgentContext, text: str, lang: Language) -> IntakeDelta:
-    sw = ctx.stopwatch(); result = _rule_delta(text); llm = ctx.providers.llm(); provider = "rules"
-    if llm:
+    sw = ctx.stopwatch()
+    stage = ctx.session.stage if ctx.session else None
+    result = rule_delta(text, stage, _current_question(ctx))
+    provider = "rules"
+    llm = ctx.providers.llm() if ctx.providers else None
+    if llm is not None:
         try:
-            raw = await llm.complete_json("Extract only JSON intake fields; do not diagnose.", text, schema={"type": "object"}, timeout=4)
-            allowed = {k: raw[k] for k in IntakeDelta.model_fields if k in raw and k not in {"extra", "confidence", "decided_by"}}
-            candidate = IntakeDelta(**allowed)
-            for field in ("name", "age", "age_group", "complaint_text", "body_site", "duration_days", "severity_1to5", "pregnant"):
-                if getattr(result, field) is None and getattr(candidate, field) is not None: setattr(result, field, getattr(candidate, field))
-            for field in ("symptoms", "medicines", "allergies"):
-                for item in getattr(candidate, field):
-                    if item not in getattr(result, field): getattr(result, field).append(item)
-            provider = llm.name; result.decided_by = "rules+llm"
-        except Exception:
-            pass
-    ctx.trace("IntakeAgent", "extract", text[:120], str(result.model_dump(exclude_defaults=True))[:220], provider, result.decided_by, sw.ms)
+            raw = await llm.complete_json(_LLM_SYSTEM.format(codes=", ".join(lexicon.SYMPTOMS)), text,
+                                          schema={"type": "object"}, timeout=4)
+            if not isinstance(raw, dict):
+                raise ValueError("LLM did not return an object")
+            added = False
+            for f in ("age", "duration_days", "severity_1to5"):
+                value = raw.get(f)
+                if value is None:
+                    continue
+                if getattr(result, f) is None or result.confidence.get(f, 0) < 0.9:  # rules win when confident
+                    if f == "severity_1to5":
+                        value = max(1, min(5, int(value)))
+                    setattr(result, f, int(value) if f != "duration_days" else float(value))
+                    result.confidence[f] = 0.6
+                    added = True
+            if result.body_site is None and isinstance(raw.get("body_site"), str):
+                result.body_site, added = raw["body_site"][:40], True
+            if result.pregnant is None and isinstance(raw.get("pregnant"), bool):
+                result.pregnant, added = raw["pregnant"], True
+            for code in raw.get("symptoms") or []:
+                if code in lexicon.SYMPTOMS and code not in result.symptoms:  # add, never drop
+                    result.symptoms.append(code)
+                    added = True
+            for f in ("medicines", "allergies"):
+                for item in raw.get(f) or []:
+                    if isinstance(item, str) and item and item not in getattr(result, f):
+                        getattr(result, f).append(item[:60])
+                        added = True
+            if result.age is not None and result.age_group is None:
+                result.age_group = rules.age_group(result.age)  # type: ignore[assignment]
+            provider = llm.name
+            rules_found = bool(result.confidence)
+            result.decided_by = "rules+llm" if (added and rules_found) or not added else "llm"
+        except Exception as exc:  # noqa: BLE001 - any LLM failure -> rules only
+            ctx.trace("IntakeAgent", "llm_fallback", text[:60], f"{type(exc).__name__}: rules only", getattr(llm, "name", "llm"), "rules", sw.ms)
+            result.decided_by = "rules"
+    ctx.trace("IntakeAgent", "extract", text[:120], str(result.model_dump(exclude_defaults=True, exclude={"confidence"}))[:220],
+              provider, result.decided_by, sw.ms)
     return result

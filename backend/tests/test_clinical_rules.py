@@ -14,7 +14,8 @@ def ctx(lang="ta"):
 
 def test_tamil_correction_and_specialty_routing() -> None:
     d = asyncio.run(intake.extract(ctx(), "kaaichal, mayakkam, sugar maathirai; illa, naalu naal", "ta"))
-    assert d.duration_days == 4 and "fever" in d.symptoms and "metformin" in d.medicines
+    assert d.duration_days == 4 and "fever" in d.symptoms
+    assert any("metformin" in medicine or "sugar tablet" in medicine for medicine in d.medicines)
     route = asyncio.run(triage.route(ctx(), d.apply(Intake(complaint_text=""))))
     assert route.department == "general"
     for text, lang, expected in (("pal vali, eeru veengirukku", "ta", "dental"), ("udambu ellam arippu", "ta", "derm"), ("kaan mein dard", "hi", "ent"), ("aankh se dhundla dikhta hai", "hi", "eye"), ("gir gaya, ghutne mein dard", "hi", "ortho")):
