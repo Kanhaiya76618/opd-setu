@@ -1,9 +1,9 @@
 import { useCallback, useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import TracePanel from "../../components/TracePanel";
-import { AlertIcon, PrintIcon, VolumeIcon } from "../../components/staff/icons";
+import { AlertIcon, CheckIcon, DEPT_ICONS, FileTextIcon, InboxIcon, PrintIcon, RefreshIcon, ShieldIcon, VolumeIcon } from "../../components/staff/icons";
 import { playAlarm, unlockAudio } from "../../components/staff/speech";
-import { Badge, btnDanger, btnGhost, Card, Connection, StaffShell, timeOf, useQueue } from "../../components/staff/ui";
+import { Badge, btnDanger, btnGhost, Card, Connection, EmptyState, ErrorState, SkeletonRows, StaffShell, timeOf, useQueue } from "../../components/staff/ui";
 import {
   api,
   DEPARTMENTS,
@@ -29,18 +29,26 @@ function AlertCard({ a, onAck }: { a: Alert; onAck: () => void }) {
   const since = a.card?.since && a.card.since !== "not stated" ? a.card.since : s?.intake.duration_days != null ? `${s.intake.duration_days} day(s)` : s?.intake.complaint_text ?? "not stated";
   const age = a.age != null ? `${a.age} y` : s?.intake.age != null ? `${s.intake.age} y` : s?.intake.age_group ?? "age unknown";
   return (
-    <article className={`rounded-xl border-2 p-4 ${a.acked ? "border-slate-300 bg-slate-50 text-slate-600" : "ring-4 ring-red-300 border-red-600 bg-red-50 text-red-950"}`}>
-      <div className="flex items-start gap-3">
-        <AlertIcon className="size-7 shrink-0 text-red-700" />
-        <div className="min-w-0 flex-1 space-y-0.5 text-base">
-          <p><strong>What:</strong> {flags}</p>
-          <p><strong>Since:</strong> {since} · matched “{a.red_flags.map((r) => r.matched).join("”, “")}”</p>
-          <p><strong>Who:</strong> {a.patient_name ?? "Unnamed"}, {age}, speaks {LANGUAGES[a.language].english} → send to {EMERGENCY_COUNTER}</p>
+    <article
+      className={`overflow-hidden rounded-xl border-2 ${a.acked ? "border-slate-300 bg-slate-50 text-slate-600" : "animate-alarm border-red-600 bg-red-50 text-red-950"}`}
+    >
+      <div className={`flex items-center gap-2 px-4 py-1.5 text-xs font-extrabold uppercase tracking-wider ${a.acked ? "bg-slate-200 text-slate-600" : "bg-red-700 text-white"}`}>
+        {a.acked ? <CheckIcon className="size-4" /> : <AlertIcon className="size-4" />}
+        {a.acked ? "Acknowledged" : "Red flag · act now"}
+        <span className="ml-auto font-mono font-medium normal-case tracking-normal tnum">{timeOf(a.ts)}</span>
+      </div>
+      <div className="flex items-start gap-4 p-4">
+        <div className="min-w-0 flex-1 space-y-0.5 text-base leading-snug">
+          <p className="text-lg font-bold">{flags}</p>
+          <p><span className="text-xs font-bold uppercase text-muted">Since</span> {since} · matched “{a.red_flags.map((r) => r.matched).join("”, “")}”</p>
+          <p><span className="text-xs font-bold uppercase text-muted">Who</span> {a.patient_name ?? "Unnamed"}, {age}, speaks {LANGUAGES[a.language].english}</p>
+          <p className="font-bold">Send to {EMERGENCY_COUNTER} now</p>
         </div>
-        <div className="flex shrink-0 flex-col items-end gap-1.5">
-          <span className="font-mono text-xs">{timeOf(a.ts)}</span>
-          {!a.acked && <button type="button" className={btnDanger} onClick={onAck}>Acknowledge</button>}
-        </div>
+        {!a.acked && (
+          <button type="button" className={`${btnDanger} shrink-0 px-5 py-3 text-base`} onClick={onAck}>
+            <CheckIcon className="size-4" /> Acknowledge
+          </button>
+        )}
       </div>
     </article>
   );
@@ -69,9 +77,9 @@ ${g.missing_fields.length ? `<p><b>Missing:</b> ${esc(g.missing_fields.join(", "
 function GrievanceRow({ g }: { g: Grievance }) {
   const pct = Math.round(g.completeness * 100);
   return (
-    <li className="rounded-lg border border-slate-200 p-3">
+    <li className="rounded-lg border border-slate-200 bg-white p-3">
       <div className="flex flex-wrap items-center gap-2">
-        <span className="font-mono text-sm font-bold">{g.id}</span>
+        <span className="rounded-md bg-slate-900 px-2 py-0.5 font-mono text-sm font-bold tracking-wide text-white" title="Reference number">{g.id}</span>
         <Badge tone="blue">{g.category}</Badge>
         <Badge tone={g.status === "filed" ? "green" : "gray"}>{g.status}</Badge>
         <span className="ml-auto text-xs text-muted">{timeOf(g.created_at)}</span>
@@ -84,9 +92,9 @@ function GrievanceRow({ g }: { g: Grievance }) {
         <span className="w-10 text-right text-xs font-semibold">{pct}%</span>
       </div>
       {g.missing_fields.length > 0 ? (
-        <p className="mt-1 text-sm text-amber-800">Missing: {g.missing_fields.join(", ")}</p>
+        <p className="mt-1 text-sm text-amber-800">Cannot be closed yet. Missing: {g.missing_fields.join(", ")}</p>
       ) : (
-        <p className="mt-1 text-sm text-emerald-700">All required details captured.</p>
+        <p className="mt-1 flex items-center gap-1 text-sm text-emerald-700"><CheckIcon className="size-4" />All required details captured.</p>
       )}
       <p className="mt-1 line-clamp-2 text-sm text-slate-600">{g.draft_en}</p>
     </li>
@@ -95,12 +103,13 @@ function GrievanceRow({ g }: { g: Grievance }) {
 
 export default function Desk() {
   const [alerts, setAlerts] = useState<Alert[]>([]);
-  const [grievances, setGrievances] = useState<Grievance[]>([]);
+  const [grievances, setGrievances] = useState<Grievance[] | null>(null);
+  const [grievErr, setGrievErr] = useState<string | null>(null);
   const [sound, setSound] = useState(false);
   const { items, reload } = useQueue();
 
   const loadGrievances = useCallback(() => {
-    api.listGrievances().then(setGrievances, () => undefined);
+    api.listGrievances().then((g) => { setGrievances(g); setGrievErr(null); }, (e: unknown) => { setGrievErr(e instanceof Error ? e.message : "Cannot load grievances"); setGrievances((p) => p ?? []); });
   }, []);
   useEffect(loadGrievances, [loadGrievances]);
 
@@ -127,7 +136,7 @@ export default function Desk() {
       if (sound) playAlarm();
       api.getSession(alert.session_id).then((session) => setAlerts((p) => p.map((x) => (x === alert ? { ...x, session } : x))), () => undefined);
     } else if (ev.type === "grievance.created") {
-      setGrievances((p) => [ev.data, ...p.filter((g) => g.id !== ev.data.id)]);
+      setGrievances((p) => [ev.data, ...(p ?? []).filter((g) => g.id !== ev.data.id)]);
     }
   });
 
@@ -157,7 +166,7 @@ export default function Desk() {
           className={open.length ? "border-red-400" : ""}
         >
           {alerts.length === 0 ? (
-            <p className="text-sm text-muted">No emergencies. Patients with red flags are sent to {EMERGENCY_COUNTER} and appear here instantly.</p>
+            <EmptyState icon={<ShieldIcon />} title="No emergencies" hint={`Patients with red flags are sent to ${EMERGENCY_COUNTER} and appear here instantly, with an alarm if sound is on.`} />
           ) : (
             <div className="space-y-2">
               {alerts.map((a, i) => (
@@ -168,24 +177,31 @@ export default function Desk() {
         </Card>
 
         <div className="grid grid-cols-1 gap-4 xl:grid-cols-[minmax(0,1.1fr)_minmax(0,1fr)]">
-          <Card title="All departments" right={<button type="button" className="text-xs font-semibold text-brand-700 hover:underline" onClick={reload}>Refresh</button>}>
+          <Card title="All departments" right={<button type="button" className="text-xs font-semibold text-brand-700 hover:underline" onClick={reload}><RefreshIcon className="mr-1 inline size-3" />Refresh</button>}>
             <div className="grid grid-cols-2 gap-2 md:grid-cols-4">
               {DEPT_IDS.map((id) => {
                 const mine = items.filter((i) => i.department === id);
                 const waiting = mine.filter((i) => i.status === "waiting").length;
                 const called = mine.filter((i) => i.status === "called").length;
+                const Icon = DEPT_ICONS[id];
                 return (
-                  <Link key={id} to={`/doctor/${id}`} className="rounded-lg border border-slate-200 p-2.5 text-ink no-underline hover:border-brand-600 hover:bg-brand-50">
-                    <p className="truncate text-sm font-semibold">{DEPARTMENTS[id].name.replace(/ \(.*\)/, "")}</p>
+                  <Link key={id} to={`/doctor/${id}`} className="rounded-lg border border-slate-200 bg-white p-2.5 text-ink no-underline transition-colors hover:border-brand-600 hover:bg-brand-50">
+                    <div className="flex items-center gap-1.5">
+                      <Icon className="size-4 shrink-0 text-brand-700" />
+                      <p className="truncate text-sm font-semibold">{DEPARTMENTS[id].name.replace(/ \(.*\)/, "")}</p>
+                    </div>
                     <p className="text-xs text-muted">{DEPARTMENTS[id].room}</p>
-                    <p className="mt-1 flex items-baseline gap-2"><span className="text-3xl font-extrabold leading-none">{waiting}</span><span className="text-xs text-muted">waiting{called ? ` · ${called} in room` : ""}</span></p>
+                    <p className="mt-1 flex items-baseline gap-2">
+                      <span className={`text-3xl font-extrabold leading-none tnum ${waiting === 0 ? "text-slate-300" : ""}`}>{waiting}</span>
+                      <span className="text-xs text-muted">waiting{called ? ` · ${called} in room` : ""}</span>
+                    </p>
                   </Link>
                 );
               })}
             </div>
             <h3 className="mb-1 mt-4 text-sm font-bold">Needs review ({review.length})</h3>
             {review.length === 0 ? (
-              <p className="text-sm text-muted">Nothing flagged for review.</p>
+              <EmptyState icon={<InboxIcon />} title="Nothing flagged for review" hint="Low-confidence or rule/LLM disagreement cases land here." />
             ) : (
               <ul className="space-y-1">
                 {review.map((r) => (
@@ -200,8 +216,9 @@ export default function Desk() {
             )}
           </Card>
 
-          <Card title={`Grievances (${grievances.length})`} right={<button type="button" className="text-xs font-semibold text-brand-700 hover:underline" onClick={loadGrievances}>Refresh</button>}>
-            {grievances.length === 0 ? <p className="text-sm text-muted">No grievances filed yet.</p> : <ul className="max-h-[28rem] space-y-2 overflow-y-auto">{grievances.map((g) => <GrievanceRow key={g.id} g={g} />)}</ul>}
+          <Card title={`Grievances (${grievances?.length ?? 0})`} right={<button type="button" className="text-xs font-semibold text-brand-700 hover:underline" onClick={loadGrievances}>Refresh</button>}>
+            {grievErr && <div className="mb-2"><ErrorState message={grievErr} onRetry={loadGrievances} /></div>}
+            {grievances === null ? <SkeletonRows rows={3} /> : grievances.length === 0 ? <EmptyState icon={<FileTextIcon />} title="No grievances filed yet" hint="A patient can speak a complaint at the kiosk; it appears here with a reference number." /> : <ul className="max-h-[28rem] space-y-2 overflow-y-auto">{grievances.map((g) => <GrievanceRow key={g.id} g={g} />)}</ul>}
           </Card>
         </div>
 

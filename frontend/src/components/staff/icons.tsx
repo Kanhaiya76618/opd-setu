@@ -131,3 +131,61 @@ export const DEPT_ICONS: Record<DepartmentId, ComponentType<IconProps>> = {
   ortho: BoneIcon,
   obg: HeartIcon,
 };
+
+export const ArrowRightIcon = (p: IconProps) => (
+  <Base {...p}>
+    <path d="M5 12h14M13 6l6 6-6 6" />
+  </Base>
+);
+export const ShieldIcon = (p: IconProps) => (
+  <Base {...p}>
+    <path d="M12 3l8 3v6c0 4.500-3.400 8-8 9-4.600-1-8-4.500-8-9V6l8-3zM8.500 12l2.500 2.500 4.500-5" />
+  </Base>
+);
+export const ClockIcon = (p: IconProps) => (
+  <Base {...p}>
+    <circle cx="12" cy="12" r="9" />
+    <path d="M12 7v5l3 2" />
+  </Base>
+);
+export const SparkIcon = (p: IconProps) => (
+  <Base {...p}>
+    <path d="M12 3l1.800 5.200L19 10l-5.200 1.800L12 17l-1.800-5.200L5 10l5.200-1.800L12 3zM19 16l.8 2.200L22 19l-2.200.8L19 22l-.8-2.200L16 19l2.200-.8L19 16z" />
+  </Base>
+);
+export const RulesIcon = (p: IconProps) => (
+  <Base {...p}>
+    <path d="M5 4h14v16H5zM9 9l1.500 1.500L13 8M9 15h6" />
+  </Base>
+);
+export const InboxIcon = (p: IconProps) => (
+  <Base {...p}>
+    <path d="M3 13l3-8h12l3 8v6H3v-6zM3 13h5l1 3h6l1-3h5" />
+  </Base>
+);
+export const RefreshIcon = (p: IconProps) => (
+  <Base {...p}>
+    <path d="M20 11a8 8 0 0 0-14-4L4 9M4 4v5h5M4 13a8 8 0 0 0 14 4l2-2M20 20v-5h-5" />
+  </Base>
+);
+export const FlagIcon = (p: IconProps) => (
+  <Base {...p}>
+    <path d="M5 21V4M5 4h11l-2 4 2 4H5" />
+  </Base>
+);
+export const PhoneCallIcon = (p: IconProps) => (
+  <Base {...p}>
+    <path d="M5 4h4l2 5-2.500 1.500a11 11 0 0 0 5 5L15 13l5 2v4a2 2 0 0 1-2 2A16 16 0 0 1 3 6a2 2 0 0 1 2-2z" />
+  </Base>
+);
+export const UsersIcon = (p: IconProps) => (
+  <Base {...p}>
+    <circle cx="9" cy="8" r="3.500" />
+    <path d="M2.500 20a6.500 6.500 0 0 1 13 0M16 4.500a3.500 3.500 0 0 1 0 7M18 14a6.500 6.500 0 0 1 3.500 6" />
+  </Base>
+);
+export const FileTextIcon = (p: IconProps) => (
+  <Base {...p}>
+    <path d="M6 3h8l4 4v14H6zM14 3v4h4M9 12h6M9 16h6" />
+  </Base>
+);

@@ -2,8 +2,8 @@ import { useCallback, useEffect, useState } from "react";
 import { Link, Navigate, useNavigate, useParams } from "react-router-dom";
 import TokenCard from "../../components/TokenCard";
 import TracePanel from "../../components/TracePanel";
-import { DEPT_ICONS } from "../../components/staff/icons";
-import { Badge, btnPrimary, Card, Connection, StaffShell, timeOf, useQueue } from "../../components/staff/ui";
+import { DEPT_ICONS, InboxIcon, PhoneCallIcon } from "../../components/staff/icons";
+import { Badge, btnPrimary, Card, Connection, EmptyState, ErrorState, SkeletonRows, StaffShell, timeOf, useQueue } from "../../components/staff/ui";
 import { api, ApiError, DEPARTMENTS, type DepartmentId, type QueueItem, type Session } from "../../lib/api";
 import Consult from "./Consult";
 import PlanBuilder from "./PlanBuilder";
@@ -14,6 +14,7 @@ const isDept = (v: string | undefined): v is DepartmentId => !!v && v in DEPARTM
 const short = (id: DepartmentId) => DEPARTMENTS[id].name.replace(/ \(.*\)/, "");
 
 function Picker() {
+  const { items } = useQueue();
   return (
     <StaffShell title="Doctor console" subtitle="Choose your department">
       <div className="grid grid-cols-2 gap-4 md:grid-cols-4">
@@ -23,12 +24,15 @@ function Picker() {
             <Link
               key={id}
               to={`/doctor/${id}`}
-              className="group flex flex-col items-center gap-2 rounded-2xl border-2 border-line bg-white p-6 text-center text-ink no-underline shadow-sm transition hover:border-brand-600 hover:bg-brand-50"
+              className="group flex flex-col items-center gap-2 rounded-2xl border border-line bg-white p-6 text-center text-ink no-underline shadow-card transition hover:border-brand-600 hover:bg-brand-50"
             >
               <Icon className="size-12 text-brand-700" />
               <span className="text-lg font-bold">{short(id)}</span>
               <span className="rounded-full bg-slate-100 px-3 py-0.5 text-sm font-semibold text-slate-700 group-hover:bg-white">
                 {DEPARTMENTS[id].room}
+              </span>
+              <span className="text-sm text-muted tnum">
+                <b className="text-ink">{items.filter((i) => i.department === id && i.status === "waiting").length}</b> waiting
               </span>
             </Link>
           );
@@ -111,29 +115,28 @@ function Console({ dept }: { dept: DepartmentId }) {
         </div>
       }
     >
-      <div className="grid grid-cols-1 gap-4 lg:grid-cols-[22rem_minmax(0,1fr)]">
+      <div className="grid grid-cols-1 gap-4 lg:grid-cols-[21rem_minmax(0,1fr)]">
         <aside className="space-y-3">
           <button
             type="button"
-            className={`${btnPrimary} w-full py-3 text-base`}
+            className={`${btnPrimary} w-full gap-2.5 py-4 text-lg shadow-md`}
             disabled={!first}
             onClick={() => first && void call(first.token)}
           >
-            Call next{first ? ` · ${first.token}` : ""}
+            <PhoneCallIcon className="size-5" />
+            {first ? (
+              <>
+                Call next <span className="rounded-md bg-white/20 px-2 font-mono tnum">{first.token}</span>
+              </>
+            ) : (
+              "No one waiting"
+            )}
           </button>
-          {callError && (
-            <p role="alert" className="text-sm text-danger-700">
-              {callError}
-            </p>
-          )}
-          {error && (
-            <p role="alert" className="text-sm text-danger-700">
-              {error}
-            </p>
-          )}
+          {callError && <ErrorState message={callError} />}
+          {error && <ErrorState message={error} onRetry={reload} />}
           <Card title={`Queue (${active.length})`}>
             {active.length === 0 ? (
-              <p className="text-sm text-muted">No patients waiting.</p>
+              <EmptyState icon={<InboxIcon />} title="No patients waiting" hint="New tokens appear here the moment a patient finishes the kiosk." />
             ) : (
               <ul className="space-y-2">
                 {active.map((it) => (
@@ -177,9 +180,11 @@ function Console({ dept }: { dept: DepartmentId }) {
         <section>
           {!current ? (
             <Card>
-              <p className="py-10 text-center text-muted">
-                Select a patient or press “Call next” to see the one-screen summary.
-              </p>
+              <EmptyState
+                icon={<PhoneCallIcon />}
+                title="No patient selected"
+                hint="Press “Call next” or pick a token from the queue to see the one-screen summary."
+              />
             </Card>
           ) : (
             <>
@@ -191,7 +196,7 @@ function Console({ dept }: { dept: DepartmentId }) {
                     role="tab"
                     aria-selected={tab === id}
                     onClick={() => setTab(id)}
-                    className={`-mb-px border-b-2 px-4 py-2 text-sm font-semibold ${
+                    className={`-mb-px border-b-2 px-4 py-2.5 text-sm font-semibold transition-colors ${
                       tab === id ? "border-brand-600 text-brand-700" : "border-transparent text-muted hover:text-ink"
                     }`}
                   >
@@ -205,7 +210,7 @@ function Console({ dept }: { dept: DepartmentId }) {
                   <Consult sessionId={current.session_id} lang={session.language} />
                 ) : (
                   <Card>
-                    <p className="text-muted">Loading…</p>
+                    <SkeletonRows rows={4} />
                   </Card>
                 ))}
               {tab === "plan" &&
@@ -213,7 +218,7 @@ function Console({ dept }: { dept: DepartmentId }) {
                   <PlanBuilder session={session} onChanged={refreshSession} />
                 ) : (
                   <Card>
-                    <p className="text-muted">Loading…</p>
+                    <SkeletonRows rows={4} />
                   </Card>
                 ))}
               {tab === "trace" && (

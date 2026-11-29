@@ -104,7 +104,42 @@ export default function Consult({ sessionId, lang }: { sessionId: string; lang: 
       )}
       {error && <p role="alert" className="text-sm text-danger-700">{error}</p>}
 
-      <div className="grid gap-4 lg:grid-cols-2">
+      <div className="grid items-start gap-4 xl:grid-cols-[minmax(0,1.15fr)_minmax(0,1fr)]">
+        <div className="space-y-4">
+      <Card title="Captions" right={busy && <span className="text-xs text-muted">{busy}</span>}>
+        <div className="grid max-h-[30rem] min-h-[18rem] gap-2 overflow-y-auto">
+          {lines.length === 0 && <p className="py-8 text-center text-sm text-muted">Conversation will appear here. Add what the patient said, or speak as the doctor.</p>}
+          {lines.map((l, i) => (
+            <div key={i} className={`max-w-[88%] rounded-xl px-3 py-2 ${l.who === "patient" ? "bg-sky-50" : "ml-auto bg-brand-50"}`}>
+              <p className="text-xs font-semibold uppercase text-muted">{l.who}</p>
+              <p lang={lang} className="text-lg leading-snug">{l.native}</p>
+              {l.native !== l.en && <p className="text-sm text-slate-600">{l.en}</p>}
+            </div>
+          ))}
+          <div ref={endRef} />
+        </div>
+      </Card>
+
+      <Card title={`Common phrases (spoken in ${langName})`}>
+        <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+          {PHRASES.map((p, i) => (
+            <button
+              key={p.en}
+              type="button"
+              onClick={() => void template(i)}
+              className="flex items-start gap-2 rounded-lg border border-line bg-white px-3 py-2 text-left hover:border-brand-600 hover:bg-brand-50"
+            >
+              <VolumeIcon className="mt-0.5 size-4 shrink-0 text-brand-700" />
+              <span>
+                <span className="block text-sm font-semibold">{p.en}</span>
+                {lang !== "en" && <span lang={lang} className="block text-sm text-muted">{p[lang]}</span>}
+              </span>
+            </button>
+          ))}
+        </div>
+      </Card>
+        </div>
+      <div className="space-y-4">
         <Card title={`Patient (${langName})`}>
           <div className="space-y-2">
             <div className="flex gap-2">
@@ -146,38 +181,7 @@ export default function Consult({ sessionId, lang }: { sessionId: string; lang: 
         </Card>
       </div>
 
-      <Card title="Captions" right={busy && <span className="text-xs text-muted">{busy}</span>}>
-        <div className="grid max-h-80 gap-2 overflow-y-auto">
-          {lines.length === 0 && <p className="text-sm text-muted">Conversation will appear here.</p>}
-          {lines.map((l, i) => (
-            <div key={i} className={`max-w-[85%] rounded-xl px-3 py-2 ${l.who === "patient" ? "bg-sky-50" : "ml-auto bg-brand-50"}`}>
-              <p className="text-xs font-semibold uppercase text-muted">{l.who}</p>
-              <p lang={lang} className="text-lg leading-snug">{l.native}</p>
-              {l.native !== l.en && <p className="text-sm text-slate-600">{l.en}</p>}
-            </div>
-          ))}
-          <div ref={endRef} />
-        </div>
-      </Card>
-
-      <Card title={`Common phrases (spoken in ${langName})`}>
-        <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 xl:grid-cols-3">
-          {PHRASES.map((p, i) => (
-            <button
-              key={p.en}
-              type="button"
-              onClick={() => void template(i)}
-              className="flex items-start gap-2 rounded-lg border border-line bg-white px-3 py-2 text-left hover:border-brand-600 hover:bg-brand-50"
-            >
-              <VolumeIcon className="mt-0.5 size-4 shrink-0 text-brand-700" />
-              <span>
-                <span className="block text-sm font-semibold">{p.en}</span>
-                {lang !== "en" && <span lang={lang} className="block text-sm text-muted">{p[lang]}</span>}
-              </span>
-            </button>
-          ))}
-        </div>
-      </Card>
+      </div>
     </div>
   );
 }

@@ -3,7 +3,7 @@ import { Link } from "react-router-dom";
 import TokenCard from "../../components/TokenCard";
 import { BellIcon, DEPT_ICONS, VolumeIcon } from "../../components/staff/icons";
 import { playChime, speakText, unlockAudio } from "../../components/staff/speech";
-import { api, DEPARTMENTS, type DepartmentId, type Language, type QueueItem } from "../../lib/api";
+import { api, DEPARTMENTS, EMERGENCY_COUNTER, type DepartmentId, type Language, type QueueItem } from "../../lib/api";
 import { useHospitalSocket } from "../../lib/ws";
 
 const DEPT_IDS = Object.keys(DEPARTMENTS) as DepartmentId[];
@@ -85,13 +85,24 @@ export default function Board() {
   const byRoom = DEPT_IDS.map((id) => ({
     id,
     now: called.filter((i) => i.department === id).sort((a, b) => b.created_at.localeCompare(a.created_at))[0],
-    next: waiting.filter((i) => i.department === id).slice(0, 1)[0],
+    next: waiting.filter((i) => i.department === id)[0],
   }));
+  const lastCalled = called.slice().sort((a, b) => b.created_at.localeCompare(a.created_at))[0];
+  const ticker: { lang: Language; text: string }[] = lastCalled
+    ? (["ta", "hi", "en"] as const).map((lang) => ({ lang, text: announcementsFor(lastCalled)[lang] }))
+    : [];
+  const notices: { lang: Language; text: string }[] = [
+    { lang: "ta", text: "அவசரம் என்றால் கவுண்டர் 1 க்குச் செல்லுங்கள்." },
+    { lang: "hi", text: "आपातकाल में तुरंत काउंटर 1 पर जाइए।" },
+    { lang: "en", text: `Emergency? Go to ${EMERGENCY_COUNTER} now.` },
+  ];
+  const tape = [...ticker, ...notices];
+  const now = new Date();
 
   return (
-    <div className="flex min-h-dvh flex-col bg-slate-900 text-white">
+    <div className="flex min-h-dvh flex-col bg-night text-white">
       {!enabled && (
-        <div className="fixed inset-0 z-50 flex flex-col items-center justify-center gap-6 bg-slate-900/95 p-8 text-center">
+        <div className="fixed inset-0 z-50 flex flex-col items-center justify-center gap-6 bg-night/95 p-8 text-center">
           <BellIcon className="size-24 text-amber-400" />
           <h1 className="text-5xl font-extrabold">Waiting-hall board</h1>
           <p className="max-w-xl text-2xl text-slate-300">Browsers block sound until you click once.</p>
@@ -102,42 +113,47 @@ export default function Board() {
         </div>
       )}
 
-      <header className="flex items-center gap-6 px-10 py-5">
+      <header className="flex items-center gap-6 border-b border-white/10 px-8 py-4">
         <Link to="/" className="flex items-center gap-3 text-3xl font-extrabold text-white no-underline">
           <img src="/favicon.svg" alt="" className="size-10" /> OPD Setu
         </Link>
-        <p className="flex-1 text-2xl text-slate-300">
-          Now calling <span lang="ta">· இப்போது அழைக்கிறோம்</span> <span lang="hi">· अभी बुला रहे हैं</span>
+        <p className="flex-1 text-xl font-semibold text-slate-200">
+          Now calling <span lang="ta" className="text-slate-400">· இப்போது அழைக்கிறோம்</span> <span lang="hi" className="text-slate-400">· अभी बुला रहे हैं</span>
         </p>
-        <span className="flex items-center gap-2 text-lg text-slate-300">
+        <span className="flex items-center gap-2 rounded-full bg-white/10 px-4 py-1.5 text-lg text-slate-200" role="status">
           <span className={`size-3 rounded-full ${connected ? "bg-emerald-400" : "bg-red-500"}`} />
           {saying ? { ta: "தமிழ்", hi: "हिन्दी", en: "English" }[saying] : connected ? "Live" : "Reconnecting…"}
         </span>
+        <span className="font-mono text-3xl font-bold text-slate-300 tnum">{now.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}</span>
       </header>
 
-      <main className="grid flex-1 grid-cols-1 gap-8 px-10 pb-8 xl:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">
+      <main className="grid flex-1 grid-cols-1 gap-6 px-8 py-6 xl:grid-cols-[minmax(0,2.1fr)_minmax(0,1fr)]">
         <section aria-label="Now calling">
           <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
-            {byRoom.map(({ id, now }) => {
+            {byRoom.map(({ id, now, next }) => {
               const Icon = DEPT_ICONS[id];
+              const fresh = !!now && flash === now.token;
               return (
                 <div
                   key={id}
-                  className={`flex items-center gap-5 rounded-3xl border-4 p-6 transition ${
-                    now && flash === now.token
-                      ? "animate-pulse border-amber-400 bg-amber-400/20"
+                  className={`flex items-center gap-5 rounded-3xl border-2 p-5 ${
+                    fresh
+                      ? "animate-call-in border-amber-400 bg-amber-400/20"
                       : now
-                        ? "border-emerald-500 bg-emerald-500/10"
-                        : "border-slate-700 bg-slate-800"
+                        ? "border-emerald-500/60 bg-emerald-500/10"
+                        : "border-white/10 bg-night-2"
                   }`}
                 >
-                  <Icon className={`size-14 shrink-0 ${now ? "text-emerald-300" : "text-slate-500"}`} />
+                  <Icon className={`size-14 shrink-0 ${fresh ? "text-amber-300" : now ? "text-emerald-300" : "text-slate-600"}`} />
                   <div className="min-w-0 flex-1">
-                    <p className="truncate text-2xl text-slate-300">
+                    <p className="text-xl font-semibold leading-snug text-slate-300">
                       {DEPARTMENTS[id].room} · {DEPARTMENTS[id].name.replace(/ \(.*\)/, "")}
                     </p>
-                    <p className={`font-mono text-7xl font-extrabold leading-tight ${now ? "text-white" : "text-slate-600"}`}>
-                      {now ? now.token : "—"}
+                    <p className={`whitespace-nowrap font-mono text-6xl font-extrabold leading-tight tnum ${now ? "text-white" : "text-slate-700"}`}>
+                      {now ? now.token : "——"}
+                    </p>
+                    <p className="text-lg text-slate-400">
+                      {next ? <>Next: <span className="font-mono font-bold text-slate-200 tnum">{next.token}</span></> : "No one waiting"}
                     </p>
                   </div>
                 </div>
@@ -146,24 +162,36 @@ export default function Board() {
           </div>
         </section>
 
-        <aside aria-label="Next up" className="rounded-3xl bg-slate-800 p-6">
-          <h2 className="mb-4 text-3xl font-bold text-amber-300">Next up <span lang="hi" className="text-xl font-normal text-slate-300">· अगला</span></h2>
+        <aside aria-label="Next up" className="rounded-3xl bg-night-2 p-6 ring-1 ring-white/10">
+          <h2 className="mb-4 text-3xl font-bold text-amber-300">Next up <span lang="hi" className="text-xl font-normal text-slate-400">· अगला · <span lang="ta">அடுத்து</span></span></h2>
           {waiting.length === 0 ? (
             <p className="text-2xl text-slate-400">No one waiting.</p>
           ) : (
             <ul className="space-y-3 text-ink">
-              {waiting.slice(0, 7).map((w) => (
-                <li key={w.token}>
+              {waiting.slice(0, 6).map((w, i) => (
+                <li key={w.token} className={i === 0 ? "ring-4 ring-amber-400/70 rounded-2xl" : undefined}>
                   <TokenCard token={w.token} department={w.department} room={w.room} />
                 </li>
               ))}
             </ul>
           )}
-          {waiting.length > 7 && <p className="mt-3 text-xl text-slate-400">+ {waiting.length - 7} more</p>}
+          {waiting.length > 6 && <p className="mt-3 text-xl text-slate-400 tnum">+ {waiting.length - 6} more</p>}
         </aside>
       </main>
-      <footer className="px-10 pb-4 text-lg text-slate-400">
-        Emergency? Go to Counter 1 now. <span lang="ta">அவசரம் என்றால் கவுண்டர் 1.</span> <span lang="hi">आपातकाल: काउंटर 1।</span>
+
+      <footer className="overflow-hidden border-t border-white/10 bg-black/30" aria-label="Announcements">
+        <div className="flex w-max animate-ticker items-center whitespace-nowrap py-3 text-2xl motion-reduce:animate-none">
+          {[0, 1].map((dup) => (
+            <div key={dup} className="flex items-center" aria-hidden={dup === 1}>
+              {tape.map((t, i) => (
+                <span key={i} className="mx-8 flex items-center gap-4">
+                  <span className="rounded-md bg-white/10 px-2 py-0.5 text-base font-bold uppercase text-amber-300">{t.lang}</span>
+                  <span lang={t.lang}>{t.text}</span>
+                </span>
+              ))}
+            </div>
+          ))}
+        </div>
       </footer>
     </div>
   );

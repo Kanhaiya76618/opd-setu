@@ -21,6 +21,42 @@
   --color-warn-700: #92400e;
   --color-danger-50: #fef2f2;
   --color-danger-700: #b91c1c;
+
+  /* Staff-side additions (additive; the kiosk ignores them). */
+  --color-brand-500: #14a39a;
+  --color-rules: #047857; /* deterministic step */
+  --color-llm: #6d28d9; /* probabilistic step */
+  --color-night: #0b1220;
+  --color-night-2: #131c2e;
+  --shadow-card: 0 1px 2px rgb(15 23 42 / 0.05), 0 4px 16px -6px rgb(15 23 42 / 0.1);
+
+  --animate-call-in: call-in 1.2s cubic-bezier(0.22, 1, 0.36, 1) both;
+  --animate-alarm: alarm 1.6s ease-in-out infinite;
+  --animate-ticker: ticker 38s linear infinite;
+  --animate-shimmer: shimmer 1.4s ease-in-out infinite;
+  --animate-rise: rise 0.35s ease-out both;
+}
+
+@keyframes call-in {
+  0% { transform: scale(0.94); box-shadow: 0 0 0 0 rgb(251 191 36 / 0.9); }
+  35% { transform: scale(1.03); box-shadow: 0 0 0 28px rgb(251 191 36 / 0); }
+  100% { transform: scale(1); box-shadow: 0 0 0 0 rgb(251 191 36 / 0); }
+}
+@keyframes alarm {
+  0%, 100% { box-shadow: 0 0 0 0 rgb(220 38 38 / 0.45); }
+  50% { box-shadow: 0 0 0 8px rgb(220 38 38 / 0); }
+}
+@keyframes ticker {
+  from { transform: translateX(0); }
+  to { transform: translateX(-50%); }
+}
+@keyframes shimmer {
+  0%, 100% { opacity: 0.55; }
+  50% { opacity: 1; }
+}
+@keyframes rise {
+  from { opacity: 0; transform: translateY(6px); }
+  to { opacity: 1; transform: none; }
 }
 
 @layer base {
@@ -40,6 +76,10 @@
   :lang(hi) {
     line-height: 1.8;
   }
+
+  button, a, select, input, [role="tab"] { touch-action: manipulation; }
+  button:not(:disabled), [role="tab"], select { cursor: pointer; }
+  .tnum { font-variant-numeric: tabular-nums; }
 
   :focus-visible {
     outline: 3px solid #f59e0b;

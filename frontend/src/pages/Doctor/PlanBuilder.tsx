@@ -62,13 +62,13 @@ export default function PlanBuilder({ session, onChanged }: { session: Session; 
       <Card title="Prescription" right={<span className="text-xs text-muted">Doctor approves every line</span>}>
         <div className="space-y-2">
           <div className="hidden grid-cols-[1.6fr_1fr_auto_auto_1fr_5rem_2rem] gap-2 px-1 text-xs font-semibold uppercase text-muted md:grid">
-            <span>Medicine</span><span>Dose</span><span className="w-[8.5rem]">Morning · Noon · Night</span><span /><span>Food</span><span>Days</span><span />
+            <span>Medicine</span><span>Dose</span><span>Morn · Noon · Night</span><span>Food</span><span>Days</span><span />
           </div>
           {items.map((it, i) => (
-            <div key={i} className="grid grid-cols-2 items-center gap-2 rounded-lg bg-slate-50 p-2 md:grid-cols-[1.6fr_1fr_auto_auto_1fr_5rem_2rem] md:bg-transparent md:p-0">
+            <div key={i} className="grid grid-cols-2 items-center gap-2 rounded-lg bg-slate-50 p-2 md:grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)_8.5rem_minmax(0,1fr)_4.5rem_2rem] md:bg-transparent md:p-0">
               <input aria-label="Medicine" placeholder="e.g. Paracetamol 500 mg" value={it.medicine} onChange={(e) => update(i, { medicine: e.target.value })} className="col-span-2 rounded-lg border border-line px-3 py-2 md:col-span-1" />
               <input aria-label="Dose" placeholder="1 tablet" value={it.dose} onChange={(e) => update(i, { dose: e.target.value })} className="rounded-lg border border-line px-3 py-2" />
-              <div className="col-span-1 flex gap-1.5 md:col-span-2">
+              <div className="col-span-1 flex gap-1.5">
                 <Toggle on={it.morning} label="Morning" onClick={() => update(i, { morning: !it.morning })}><SunriseIcon className="size-5" /></Toggle>
                 <Toggle on={it.noon} label="Noon" onClick={() => update(i, { noon: !it.noon })}><SunIcon className="size-5" /></Toggle>
                 <Toggle on={it.night} label="Night" onClick={() => update(i, { night: !it.night })}><MoonIcon className="size-5" /></Toggle>

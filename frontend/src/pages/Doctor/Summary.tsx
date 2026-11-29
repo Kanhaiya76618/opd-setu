@@ -1,7 +1,7 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { api, DEPARTMENTS, type DoctorSummary, type Intake } from "../../lib/api";
-import { AlertIcon } from "../../components/staff/icons";
-import { Badge, Card, ClipButton } from "../../components/staff/ui";
+import { AlertIcon, ClockIcon, FlagIcon, PlayIcon } from "../../components/staff/icons";
+import { Badge, Card, ClipButton, ErrorState, SkeletonRows } from "../../components/staff/ui";
 import type { QueueItem, Session } from "../../lib/api";
 
 /** Engine bookkeeping keys that are not clinical content. */
@@ -55,8 +55,8 @@ export default function Summary({ item, session }: { item: QueueItem; session: S
     return () => ctl.abort();
   }, [item.session_id]);
 
-  if (error) return <Card><p className="text-danger-700">{error}</p></Card>;
-  if (!summary) return <Card><p className="text-muted">Loading summary…</p></Card>;
+  if (error) return <ErrorState message={error} />;
+  if (!summary) return <Card><SkeletonRows rows={5} /></Card>;
 
   const f = summary.fields;
   const triage = DEPARTMENTS[summary.department];
@@ -84,9 +84,24 @@ export default function Summary({ item, session }: { item: QueueItem; session: S
             {item.needs_review && <Badge tone="amber">Needs review</Badge>}
           </span>
         }
-        right={<span className="text-xs text-muted">▶ plays the patient's own recording</span>}
+        right={<span className="flex items-center gap-1.5 text-xs text-muted"><span className="inline-flex size-4 items-center justify-center rounded-full bg-brand-600 text-white"><PlayIcon className="size-2.5" /></span>plays the patient's own recording</span>}
       >
-        <p className="mb-3 rounded-lg bg-brand-50 px-3 py-2 text-base">{summary.summary_en}</p>
+        <div className="mb-3 flex flex-wrap items-center gap-2" aria-label="Case at a glance">
+          {f.severity_1to5 != null && (
+            <Badge tone={f.severity_1to5 >= 4 ? "red" : f.severity_1to5 >= 3 ? "amber" : "green"}>Severity {f.severity_1to5}/5</Badge>
+          )}
+          {f.duration_days != null && (
+            <Badge tone="blue"><ClockIcon className="size-3" />{DURATION(f.duration_days)}</Badge>
+          )}
+          {summary.red_flags.length > 0 ? (
+            <Badge tone="red"><FlagIcon className="size-3" />{summary.red_flags.length} red flag{summary.red_flags.length > 1 ? "s" : ""}</Badge>
+          ) : (
+            <Badge tone="green">No red flags</Badge>
+          )}
+          {item.needs_review && <Badge tone="amber"><AlertIcon className="size-3" />Needs review</Badge>}
+          {f.allergies.length > 0 && <Badge tone="red">Allergy: {f.allergies.join(", ")}</Badge>}
+        </div>
+        <p className="mb-3 rounded-lg border border-brand-100 bg-brand-50 px-3 py-2.5 text-base leading-snug">{summary.summary_en}</p>
         {session?.triage && (
           <div className="mb-2 flex flex-wrap items-center gap-2 text-sm">
             <span className="text-muted">Routing:</span>

@@ -1,8 +1,15 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
-import { Link } from "react-router-dom";
+import { Link, useLocation } from "react-router-dom";
 import { api, type DepartmentId, type HospitalEvent, type QueueItem } from "../../lib/api";
 import { useHospitalSocket } from "../../lib/ws";
 import { PlayIcon, StopIcon } from "./icons";
+
+const NAV: [string, string][] = [
+  ["/doctor", "Doctor"],
+  ["/desk", "Desk"],
+  ["/board", "Board"],
+  ["/kiosk", "Kiosk"],
+];
 
 /** Wide, dense frame for staff screens. */
 export function StaffShell({
@@ -16,22 +23,83 @@ export function StaffShell({
   right?: ReactNode;
   children: ReactNode;
 }) {
+  const { pathname } = useLocation();
   return (
     <div className="flex min-h-dvh flex-col bg-slate-50">
-      <header className="border-b border-line bg-white">
-        <div className="mx-auto flex max-w-[1500px] flex-wrap items-center gap-x-5 gap-y-1 px-4 py-2.5">
+      <a href="#main" className="sr-only focus:not-sr-only focus:absolute focus:left-2 focus:top-2 focus:z-50 focus:rounded-lg focus:bg-white focus:px-3 focus:py-2">
+        Skip to content
+      </a>
+      <header className="sticky top-0 z-30 border-b border-line bg-white/95 backdrop-blur">
+        <div className="mx-auto flex max-w-[1500px] flex-wrap items-center gap-x-5 gap-y-1 px-4 py-2">
           <Link to="/" className="flex items-center gap-2 font-bold text-brand-700 no-underline">
             <img src="/favicon.svg" alt="" className="size-7" />
             OPD Setu
           </Link>
-          <div className="flex-1">
-            <h1 className="text-xl font-bold leading-tight">{title}</h1>
-            {subtitle && <p className="text-sm text-muted">{subtitle}</p>}
+          <nav aria-label="Screens" className="flex gap-0.5 rounded-lg bg-slate-100 p-0.5 text-sm font-semibold">
+            {NAV.map(([to, label]) => {
+              const on = pathname.startsWith(to);
+              return (
+                <Link
+                  key={to}
+                  to={to}
+                  aria-current={on ? "page" : undefined}
+                  className={`rounded-md px-3 py-1 no-underline transition-colors ${on ? "bg-white text-brand-700 shadow-sm" : "text-muted hover:text-ink"}`}
+                >
+                  {label}
+                </Link>
+              );
+            })}
+          </nav>
+          <div className="min-w-0 flex-1">
+            <h1 className="truncate text-lg font-bold leading-tight">{title}</h1>
+            {subtitle && <p className="truncate text-xs text-muted">{subtitle}</p>}
           </div>
           {right}
         </div>
       </header>
-      <main className="mx-auto w-full max-w-[1500px] flex-1 px-4 py-4">{children}</main>
+      <main id="main" className="mx-auto w-full max-w-[1500px] flex-1 px-4 py-4">{children}</main>
+    </div>
+  );
+}
+
+/** Loading placeholder; sized by className. */
+export function Skeleton({ className = "h-4 w-full" }: { className?: string }) {
+  return <div aria-hidden="true" className={`animate-shimmer rounded-md bg-slate-200 ${className}`} />;
+}
+
+export function SkeletonRows({ rows = 3 }: { rows?: number }) {
+  return (
+    <div role="status" aria-label="Loading" className="space-y-3">
+      {Array.from({ length: rows }, (_, i) => (
+        <div key={i} className="flex items-center gap-3">
+          <Skeleton className="size-7 shrink-0 rounded-full" />
+          <Skeleton className="h-4 w-24" />
+          <Skeleton className="h-4 flex-1" />
+        </div>
+      ))}
+    </div>
+  );
+}
+
+export function EmptyState({ icon, title, hint }: { icon?: ReactNode; title: string; hint?: ReactNode }) {
+  return (
+    <div className="flex flex-col items-center gap-1.5 rounded-lg border border-dashed border-line bg-slate-50/60 px-4 py-6 text-center">
+      {icon && <span className="text-slate-400 [&>svg]:size-8">{icon}</span>}
+      <p className="text-sm font-semibold text-slate-700">{title}</p>
+      {hint && <p className="max-w-md text-xs text-muted">{hint}</p>}
+    </div>
+  );
+}
+
+export function ErrorState({ message, onRetry }: { message: string; onRetry?: () => void }) {
+  return (
+    <div role="alert" className="flex flex-wrap items-center gap-3 rounded-lg border border-red-300 bg-red-50 px-3 py-2 text-sm text-red-900">
+      <span className="flex-1">{message}</span>
+      {onRetry && (
+        <button type="button" className={btnGhost} onClick={onRetry}>
+          Retry
+        </button>
+      )}
     </div>
   );
 }
@@ -48,10 +116,10 @@ export function Card({
   className?: string;
 }) {
   return (
-    <section className={`rounded-xl border border-line bg-white shadow-sm ${className}`}>
+    <section className={`rounded-xl border border-line bg-white shadow-card ${className}`}>
       {title && (
         <div className="flex items-center justify-between gap-2 border-b border-slate-100 px-4 py-2.5">
-          <h2 className="text-base font-bold">{title}</h2>
+          <h2 className="text-[0.95rem] font-bold">{title}</h2>
           {right}
         </div>
       )}
