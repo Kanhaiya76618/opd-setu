@@ -172,4 +172,4 @@ Built during the hackathon with **Wispr Flow** (voice dictation for prompts, spe
 - **Sarvam AI**, **Google Gemini** and **OpenAI** are optional services used only when you supply a key, under their own terms.
 - Tamil and Hindi lay wording draws on the Sri Balaji Vidyapeeth *Multi Lingual Medical Vocabulary* phrasebook, and the red-flag rules on public guidance (for example the AIIMS Triage Protocol, WHO ETAT/IMCI, ICMR danger signals); sources are listed in `docs/research/clinical_civic_evidence.md`.
 - Open-source libraries: FastAPI, Uvicorn, Pydantic, httpx, onnxruntime, React, Vite, Tailwind CSS, each under its own licence.
-- The OPD Setu source code was written during the hackathon. A project licence file has not been added yet.
+- The OPD Setu source code was written during the hackathon and is released under the [MIT License](LICENSE). Bundled voices and third-party libraries keep their own licences (see above).
