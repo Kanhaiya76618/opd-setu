@@ -17,7 +17,7 @@ Positioning: lead with what happens before and after the consultation. Interpret
 | 2:20-2:42 | Terminal: `git clone ...`, `docker compose up`, build finishes; open http://localhost:8000. Banner reads "Running without API keys: browser speech + rules". Click **Try Paati's visit**. | "Judges run it with one command and no keys. Without keys: browser speech, a rules engine and offline Piper voices. Add a Sarvam, Gemini or OpenAI key and the same flow gets better speech and wording." |
 | 2:42-2:55 | Home page with the safety line; end card: repo URL. | "OPD Setu does not diagnose or prescribe. It is a research prototype, not a medical device. Tamil and Hindi wording still needs native review. Agents listen and propose. Rules decide. The doctor approves." |
 
-Total narration is about 330 words. Speak slowly. If over 3:00, cut the Hindi and English board announcements down to one line each, then trim 0:38-1:05.
+Total narration is about 300 words. Speak slowly. If over 3:00, cut the Hindi and English board announcements down to one line each, then trim 0:38-1:05.
 
 ## Honest-claims checklist (say nothing beyond this)
 
