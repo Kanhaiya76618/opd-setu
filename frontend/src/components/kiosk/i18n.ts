@@ -344,3 +344,25 @@ export function detectLanguage(text: string): Language | null {
   if (/(english|angrezi|ஆங்கிலம்|इंग्लिश|अंग्रेज)/.test(t)) return "en";
   return null;
 }
+
+/** Localised names for the grievance checklist fields (backend keys are English). */
+export const GRIEVANCE_FIELD_LABELS: Record<string, L3> = {
+  hospital: { ta: "மருத்துவமனை", hi: "अस्पताल", en: "Hospital" },
+  department: { ta: "பிரிவு", hi: "विभाग", en: "Department" },
+  when: { ta: "எப்போது", hi: "कब", en: "When" },
+  what_happened: { ta: "என்ன நடந்தது", hi: "क्या हुआ", en: "What happened" },
+  what_you_want: { ta: "நீங்கள் விரும்புவது", hi: "आप क्या चाहते हैं", en: "What you want" },
+  name: { ta: "பெயர்", hi: "नाम", en: "Name" },
+  contact: { ta: "தொடர்பு எண்", hi: "संपर्क नंबर", en: "Contact number" },
+};
+
+export function grievanceFieldLabel(field: string, lang: Language): string {
+  const l = GRIEVANCE_FIELD_LABELS[field];
+  return l ? l[lang] : field.replace(/_/g, " ");
+}
+
+export const STAGE_LABELS = {
+  speak: { ta: "பேசுங்கள்", hi: "बोलिए", en: "Speak" },
+  check: { ta: "சரிபார்", hi: "जाँचें", en: "Check" },
+  token: { ta: "டோக்கன்", hi: "टोकन", en: "Token" },
+} as const;

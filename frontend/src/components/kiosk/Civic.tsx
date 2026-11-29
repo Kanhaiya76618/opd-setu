@@ -5,7 +5,7 @@ import { api, ApiError, type EligibilityResult, type Grievance, type Language, t
 import HoldToTalk from "../HoldToTalk";
 import { Bi, BigButton, YesNoButtons } from "./Screens";
 import { ArrowLeftIcon, ChatIcon, CheckIcon, DocIcon, PrinterIcon, ShieldIcon } from "./icons";
-import { ELIGIBILITY_QUESTIONS, S, SERVER_DOWN, grievanceFieldQuestion, parseNumber, parseYesNo } from "./i18n";
+import { ELIGIBILITY_QUESTIONS, S, SERVER_DOWN, grievanceFieldLabel, grievanceFieldQuestion, parseNumber, parseYesNo } from "./i18n";
 import type { Voice } from "./useVoice";
 
 export function CivicOffers({ lang, onPick }: { lang: Language; onPick: (k: "eligibility" | "feedback") => void }) {
@@ -256,8 +256,8 @@ export function FeedbackFlow({ session, voice, onClose }: { session: Session; vo
           <div className="h-4 overflow-hidden rounded-full bg-slate-200"><div className="h-full rounded-full bg-brand-600 transition-all" style={{ width: `${pct}%` }} /></div>
         </div>
         <ul className="w-full space-y-2 text-xl">
-          {filled.map((k) => <li key={k} className="flex items-center gap-3"><CheckIcon className="size-6 text-emerald-600" />{k.replace(/_/g, " ")}</li>)}
-          {g.missing_fields.map((k) => <li key={k} className="flex items-center gap-3 text-amber-800"><span className="size-6 rounded-full border-2 border-amber-600" />{k.replace(/_/g, " ")} <span className="text-base">({S.stillNeeded.en})</span></li>)}
+          {filled.map((k) => <li key={k} lang={lang} className="flex items-center gap-3"><CheckIcon className="size-6 shrink-0 text-emerald-700" />{grievanceFieldLabel(k, lang)}</li>)}
+          {g.missing_fields.map((k) => <li key={k} lang={lang} className="flex items-center gap-3 text-amber-900"><span className="size-6 shrink-0 rounded-full border-2 border-amber-700" />{grievanceFieldLabel(k, lang)} <span className="text-base">({S.stillNeeded[lang]})</span></li>)}
         </ul>
         <p lang={lang} className="w-full whitespace-pre-wrap rounded-2xl bg-surface px-5 py-4 text-xl"><DocIcon className="mr-2 inline size-6" />{g.draft_native || g.draft_en}</p>
         <div className="flex w-full flex-col gap-3 sm:flex-row">

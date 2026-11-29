@@ -51,6 +51,8 @@ export function useVoice(uiLang: Language): Voice {
     listener.current?.cancel();
     listener.current = null;
     setLevel(0);
+    // An interrupted say/listen must not leave the UI stuck on "Speaking…" / "Listening…".
+    setState((s) => (s === "speaking" || s === "listening" ? "idle" : s));
   }, []);
 
   useEffect(() => () => halt(), [halt]);

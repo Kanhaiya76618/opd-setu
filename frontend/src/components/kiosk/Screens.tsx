@@ -5,6 +5,7 @@ import { DEPARTMENTS, EMERGENCY_COUNTER, type Language, type PlanItem, type Sess
 import {
   AlertIcon,
   AllergyIcon,
+  ArrowRightIcon,
   CalendarIcon,
   ChatIcon,
   CheckIcon,
@@ -23,7 +24,7 @@ import {
   SunriseIcon,
   ShieldIcon,
 } from "./icons";
-import { DEPT_NATIVE, S, roomLabel, type L3 } from "./i18n";
+import { DEPT_NATIVE, STAGE_LABELS, S, roomLabel, type L3 } from "./i18n";
 
 /** Bilingual label: native large, English small (only when the language is not English). */
 export function Bi({ text, lang, className = "", enClass = "text-base text-muted" }: { text: L3; lang: Language; className?: string; enClass?: string }) {
@@ -50,7 +51,7 @@ export function PromptCard({
 }) {
   const lang = session.language;
   return (
-    <section className="kiosk-rise w-full rounded-3xl border-2 border-brand-100 bg-brand-50 px-6 py-7 text-center sm:px-10">
+    <section className="kiosk-rise w-full rounded-[2rem] border-2 border-brand-100 bg-brand-50 px-6 py-8 text-center shadow-sm sm:px-10">
       <p lang={lang} className="text-3xl font-semibold leading-snug text-brand-800 sm:text-4xl">
         {session.prompt.text_native}
       </p>
@@ -58,30 +59,63 @@ export function PromptCard({
       <button
         type="button"
         onClick={onReplay}
-        className="mt-5 inline-flex items-center gap-2 rounded-full border-2 border-brand-600 bg-white px-5 py-2.5 text-lg font-semibold text-brand-700"
+        className="mt-5 inline-flex min-h-16 items-center gap-2 rounded-full border-2 border-brand-600 bg-white px-6 py-3 text-xl font-semibold text-brand-700 transition-colors hover:bg-brand-100"
       >
-        <SpeakerIcon className={`size-6 ${speaking ? "animate-pulse" : ""}`} />
+        <SpeakerIcon className={`size-7 ${speaking ? "kiosk-breathe" : ""}`} />
         {S.hearAgain[lang]}
       </button>
     </section>
   );
 }
 
-const STEPS = ["consent", "name", "complaint", "followups", "readback"] as const;
+const SPEAK_STEPS = ["consent", "name", "complaint", "followups"];
 
-export function StepDots({ stage }: { stage: string }) {
-  const idx = STEPS.indexOf(stage as (typeof STEPS)[number]);
+/** Speak → Check → Token. The first stage also shows fine-grained dots for the questions. */
+export function StageProgress({ stage, lang }: { stage: string; lang: Language }) {
+  const current = stage === "readback" ? 1 : SPEAK_STEPS.includes(stage) ? 0 : 2;
+  const sub = SPEAK_STEPS.indexOf(stage);
+  const items = [STAGE_LABELS.speak, STAGE_LABELS.check, STAGE_LABELS.token];
   return (
-    <ol className="flex items-center justify-center gap-2" aria-label={`Step ${idx + 1} of ${STEPS.length}`}>
-      {STEPS.map((s, i) => (
-        <li
-          key={s}
-          className={`h-2.5 rounded-full transition-all ${
-            i < idx ? "w-6 bg-brand-600" : i === idx ? "w-10 bg-brand-700" : "w-6 bg-slate-300"
-          }`}
-        />
-      ))}
-    </ol>
+    <nav aria-label="Progress" className="w-full max-w-xl">
+      <ol className="flex items-start">
+        {items.map((l, i) => {
+          const done = i < current;
+          const now = i === current;
+          return (
+            <li key={l.en} className="relative flex flex-1 flex-col items-center gap-1" aria-current={now ? "step" : undefined}>
+              {i > 0 && (
+                <span
+                  aria-hidden="true"
+                  className={`absolute right-1/2 top-5 h-1.5 w-full -translate-y-1/2 rounded-full ${i <= current ? "bg-brand-700" : "bg-slate-300"}`}
+                />
+              )}
+              <span
+                className={`relative z-10 grid size-10 place-items-center rounded-full border-4 text-lg font-black transition-colors duration-300 ${
+                  done
+                    ? "border-brand-700 bg-brand-700 text-white"
+                    : now
+                      ? "border-brand-700 bg-white text-brand-800 ring-4 ring-brand-100"
+                      : "border-slate-400 bg-white text-slate-600"
+                }`}
+              >
+                {done ? <CheckIcon className="size-6" strokeWidth={3} /> : i + 1}
+              </span>
+              <span lang={lang} className={`text-lg leading-tight ${now ? "font-bold text-brand-800" : "font-medium text-slate-700"}`}>
+                {l[lang]}
+              </span>
+              {lang !== "en" && <span className="-mt-1 text-sm text-slate-600">{l.en}</span>}
+              {now && i === 0 && sub >= 0 && (
+                <span className="mt-1 flex gap-1.5" aria-label={`Step ${sub + 1} of ${SPEAK_STEPS.length}`}>
+                  {SPEAK_STEPS.map((x, k) => (
+                    <span key={x} className={`h-2 rounded-full transition-all duration-300 ${k <= sub ? "w-5 bg-brand-700" : "w-2.5 bg-slate-300"}`} />
+                  ))}
+                </span>
+              )}
+            </li>
+          );
+        })}
+      </ol>
+    </nav>
   );
 }
 
@@ -111,7 +145,7 @@ export function BigButton({
       type="button"
       onClick={onClick}
       disabled={disabled}
-      className={`flex min-h-24 flex-1 items-center justify-center gap-3 rounded-3xl border-4 px-6 py-4 text-3xl font-bold shadow-md transition active:scale-95 disabled:opacity-50 ${colours}`}
+      className={`flex min-h-20 flex-1 items-center justify-center gap-3 rounded-3xl border-4 px-6 py-4 text-3xl font-bold shadow-md transition active:scale-[.97] disabled:opacity-50 ${colours}`}
     >
       {icon}
       <span className="text-left leading-tight">{children}</span>
@@ -184,11 +218,11 @@ export function ReadbackCard({ session }: { session: Session }) {
         {lang !== "en" && <span className="ml-2 text-base font-normal">· {S.readbackTitle.en}</span>}
       </h2>
       <ul className="grid gap-3 sm:grid-cols-2">
-        {rows.map((r) => (
-          <li key={r.label.en} className="flex items-center gap-4 rounded-2xl bg-surface px-4 py-3">
+        {rows.map((r, n) => (
+          <li key={r.label.en} style={{ animationDelay: `${n * 50}ms` }} className="kiosk-rise flex items-center gap-4 rounded-2xl border border-line bg-surface px-4 py-3">
             <span className="grid size-14 shrink-0 place-items-center rounded-2xl bg-brand-100 text-brand-800 [&>svg]:size-8">{r.icon}</span>
             <span className="min-w-0">
-              <span className="block text-base text-muted" lang={lang}>
+              <span className="block text-lg font-medium text-muted" lang={lang}>
                 {r.label[lang]}
               </span>
               <span className="block break-words text-2xl font-semibold leading-snug" lang={lang}>
@@ -218,36 +252,43 @@ export function EmergencyScreen({
   const lang = session.language;
   const flags = session.triage?.red_flags ?? [];
   return (
-    <div role="alertdialog" aria-label="Emergency" className="kiosk-flash fixed inset-0 z-50 flex flex-col items-center justify-center gap-6 overflow-y-auto bg-red-700 px-6 py-8 text-center text-white">
-      <AlertIcon className="size-28 shrink-0 sm:size-36" strokeWidth={1.6} />
-      <h1 lang={lang} className="text-5xl font-black leading-tight sm:text-7xl">
-        {S.emergencyHead[lang]}
-      </h1>
-      {lang !== "en" && <p className="text-3xl font-bold sm:text-4xl">{S.emergencyHead.en}</p>}
-      <p className="rounded-full bg-white px-8 py-3 text-4xl font-black text-red-800 sm:text-5xl">{EMERGENCY_COUNTER}</p>
-      <p lang={lang} className="max-w-2xl text-2xl font-medium">
-        {S.emergencySub[lang]}
-      </p>
-      {lang !== "en" && <p className="-mt-3 text-lg text-white/80">{S.emergencySub.en}</p>}
-      {flags.length > 0 && (
-        <ul className="flex flex-wrap justify-center gap-2">
-          {flags.map((f) => (
-            <li key={f.code} lang={lang} className="rounded-full bg-white/20 px-4 py-1.5 text-xl font-semibold">
-              {lang === "en" ? f.label_en : f.label_native}
-            </li>
-          ))}
-        </ul>
-      )}
-      <div className="mt-2 flex flex-wrap justify-center gap-3">
-        {alarmOn && (
-          <button type="button" onClick={onMute} className="inline-flex items-center gap-2 rounded-2xl border-2 border-white px-6 py-3 text-xl font-semibold">
-            <SpeakerOffIcon className="size-6" />
-            {S.muteAlarm.en}
-          </button>
+    <div role="alertdialog" aria-label="Emergency" className="kiosk-flash fixed inset-0 z-50 flex flex-col items-center overflow-y-auto bg-red-800 px-5 py-8 text-center text-white">
+      <div className="my-auto flex w-full max-w-3xl flex-col items-center gap-5">
+        <span className="kiosk-pop grid size-32 shrink-0 place-items-center rounded-full bg-white text-red-800 shadow-2xl sm:size-40">
+          <AlertIcon className="size-20 sm:size-24" strokeWidth={1.8} />
+        </span>
+        <h1 lang={lang} className="max-w-full text-4xl font-black leading-tight sm:text-7xl">
+          {S.emergencyHead[lang]}
+        </h1>
+        {lang !== "en" && <p className="text-3xl font-bold sm:text-4xl">{S.emergencyHead.en}</p>}
+        <div className="flex w-full flex-col items-center gap-2 rounded-[2rem] bg-white px-6 py-6 text-red-900 shadow-2xl">
+          <ArrowRightIcon className="size-12 rotate-90" strokeWidth={2.4} />
+          <p className="text-4xl font-black leading-tight sm:text-6xl">{EMERGENCY_COUNTER}</p>
+        </div>
+        <p lang={lang} className="max-w-2xl text-2xl font-semibold leading-snug sm:text-3xl">
+          {S.emergencySub[lang]}
+        </p>
+        {lang !== "en" && <p className="-mt-3 text-xl text-white/90">{S.emergencySub.en}</p>}
+        {flags.length > 0 && (
+          <ul className="flex flex-wrap justify-center gap-2">
+            {flags.map((f) => (
+              <li key={f.code} lang={lang} className="rounded-full border-2 border-white/70 bg-white/15 px-5 py-2 text-xl font-semibold">
+                {lang === "en" ? f.label_en : f.label_native}
+              </li>
+            ))}
+          </ul>
         )}
-        <button type="button" onClick={onRestart} className="rounded-2xl border-2 border-white/60 px-6 py-3 text-xl font-semibold text-white/90">
-          {S.newPatient.en}
-        </button>
+        <div className="mt-2 flex flex-wrap justify-center gap-3">
+          {alarmOn && (
+            <button type="button" onClick={onMute} className="inline-flex min-h-16 items-center gap-2 rounded-2xl border-2 border-white px-6 py-3 text-xl font-semibold">
+              <SpeakerOffIcon className="size-6" />
+              {S.muteAlarm.en}
+            </button>
+          )}
+          <button type="button" onClick={onRestart} className="min-h-16 rounded-2xl border-2 border-white/70 px-6 py-3 text-xl font-semibold text-white">
+            {S.newPatient.en}
+          </button>
+        </div>
       </div>
     </div>
   );
@@ -269,32 +310,32 @@ export function TokenScreen({ session, children }: { session: Session; children?
           called ? "border-emerald-600 bg-emerald-50" : "border-brand-700 bg-white"
         }`}
       >
-        <div className={`px-4 py-3 text-xl font-semibold ${called ? "bg-emerald-700 text-white" : "bg-brand-700 text-white"}`}>
+        <div className={`px-4 py-4 text-2xl font-semibold ${called ? "bg-emerald-700 text-white" : "bg-brand-700 text-white"}`}>
           {called ? (
             <>
               <span lang={lang}>{S.yourTurn[lang]}</span>
-              {lang !== "en" && <span className="ml-2 text-base font-normal opacity-90">· {S.yourTurn.en}</span>}
+              {lang !== "en" && <span className="ml-2 text-lg font-normal opacity-95">· {S.yourTurn.en}</span>}
             </>
           ) : (
             <>
               <span lang={lang}>{S.yourToken[lang]}</span>
-              {lang !== "en" && <span className="ml-2 text-base font-normal opacity-90">· {S.yourToken.en}</span>}
+              {lang !== "en" && <span className="ml-2 text-lg font-normal opacity-95">· {S.yourToken.en}</span>}
             </>
           )}
         </div>
-        <p className="py-6 text-[5.5rem] font-black leading-none tracking-wider text-brand-800 sm:text-[8rem]" aria-label={`Token ${token.token}`}>
+        <p className="py-6 text-[22vw] font-black leading-none tracking-wider text-brand-800 tabular-nums sm:text-[10rem]" aria-label={`Token ${token.token}`}>
           {token.token}
         </p>
         <div className="mx-4 mb-6 flex flex-col items-center justify-center gap-4 rounded-3xl bg-surface px-5 py-5 sm:flex-row sm:gap-8">
-          <span className="grid size-24 shrink-0 place-items-center rounded-3xl bg-brand-100 text-brand-800 [&>svg]:size-14">
+          <span className="grid size-28 shrink-0 place-items-center rounded-3xl bg-brand-700 text-white [&>svg]:size-16">
             <DeptIcon id={token.department} />
           </span>
           <div className="text-center sm:text-left">
-            <p lang={lang} className="text-4xl font-bold leading-snug">
+            <p lang={lang} className="text-4xl font-bold leading-snug sm:text-5xl">
               {names[lang]}
             </p>
             {lang !== "en" && <p className="text-lg text-muted">{dept.name}</p>}
-            <p lang={lang} className="mt-1 text-4xl font-black text-brand-700">
+            <p lang={lang} className="mt-1 text-4xl font-black text-brand-700 sm:text-5xl">
               {roomLabel(token.room, lang)}
               {lang !== "en" && <span className="ml-3 text-xl font-semibold text-muted">{token.room}</span>}
             </p>
@@ -326,15 +367,23 @@ export function TokenScreen({ session, children }: { session: Session; children?
 function TimeTile({ on, icon, label, lang }: { on: boolean; icon: ReactNode; label: L3; lang: Language }) {
   return (
     <div
-      className={`relative flex flex-1 flex-col items-center gap-1 rounded-2xl border-2 px-2 py-3 ${
-        on ? "border-amber-500 bg-amber-100 text-amber-900" : "border-slate-200 bg-slate-50 text-slate-300"
+      className={`relative flex flex-1 flex-col items-center gap-1 rounded-2xl border-4 px-2 py-3 ${
+        on ? "border-amber-600 bg-amber-100 text-amber-950 shadow-sm" : "border-dashed border-slate-300 bg-slate-50 text-slate-500"
       }`}
     >
-      <span className="[&>svg]:size-12">{icon}</span>
-      <span lang={lang} className="text-lg font-semibold">
+      <span className={`[&>svg]:size-14 ${on ? "" : "opacity-40"}`}>{icon}</span>
+      <span lang={lang} className="text-xl font-bold">
         {label[lang]}
       </span>
-      {!on && <span className="absolute inset-x-3 top-1/2 h-0.5 -rotate-12 bg-slate-300" aria-hidden="true" />}
+      {on ? (
+        <span className="absolute -right-2 -top-2 grid size-8 place-items-center rounded-full bg-emerald-700 text-white">
+          <CheckIcon className="size-5" strokeWidth={3.5} />
+        </span>
+      ) : (
+        <span className="absolute -right-2 -top-2 grid size-8 place-items-center rounded-full bg-slate-400 text-white">
+          <CrossIcon className="size-5" strokeWidth={3.5} />
+        </span>
+      )}
       <span className="sr-only">{on ? "yes" : "no"}</span>
     </div>
   );
@@ -343,7 +392,7 @@ function TimeTile({ on, icon, label, lang }: { on: boolean; icon: ReactNode; lab
 export function PlanCard({ item, lang }: { item: PlanItem; lang: Language }) {
   const food = item.food === "before" ? S.before : item.food === "after" ? S.after : S.anyFood;
   return (
-    <article className="kiosk-rise w-full rounded-3xl border-2 border-line bg-white p-5 shadow-sm">
+    <article className="kiosk-rise w-full rounded-[2rem] border-2 border-line bg-white p-5 shadow-md sm:p-6">
       <header className="mb-3 flex flex-wrap items-center gap-3">
         <span className="grid size-12 place-items-center rounded-2xl bg-brand-100 text-brand-800">
           <PillIcon className="size-8" />
@@ -351,13 +400,13 @@ export function PlanCard({ item, lang }: { item: PlanItem; lang: Language }) {
         <h3 className="text-3xl font-bold leading-tight">{item.medicine}</h3>
         {item.dose && <span className="rounded-full bg-surface px-4 py-1 text-xl font-semibold text-muted">{item.dose}</span>}
       </header>
-      <div className="flex gap-2">
+      <div className="flex gap-3">
         <TimeTile on={item.morning} icon={<SunriseIcon />} label={S.morning} lang={lang} />
         <TimeTile on={item.noon} icon={<SunIcon />} label={S.noon} lang={lang} />
         <TimeTile on={item.night} icon={<MoonIcon />} label={S.night} lang={lang} />
       </div>
       <div className="mt-3 flex flex-wrap items-center gap-3 text-xl font-semibold">
-        <span className="inline-flex items-center gap-2 rounded-2xl bg-sky-100 px-4 py-2 text-sky-900">
+        <span className="inline-flex items-center gap-2 rounded-2xl border-2 border-sky-700 bg-sky-100 px-4 py-2 text-sky-950">
           <PlateIcon className="size-8" />
           <span lang={lang}>{food[lang]}</span>
         </span>
@@ -398,11 +447,11 @@ export function TeachbackScreen({
         </p>
       )}
       <div className="flex flex-wrap justify-center gap-3">
-        <button type="button" onClick={onListen} className="inline-flex items-center gap-2 rounded-full border-2 border-brand-600 bg-white px-5 py-3 text-xl font-semibold text-brand-700">
+        <button type="button" onClick={onListen} className="inline-flex min-h-16 items-center gap-2 rounded-full border-2 border-brand-600 bg-white px-6 py-3 text-xl font-semibold text-brand-700 hover:bg-brand-50">
           <SpeakerIcon className={`size-7 ${speaking ? "animate-pulse" : ""}`} />
           {S.listenAgain[lang]}
         </button>
-        <button type="button" onClick={onSlow} className="inline-flex items-center gap-2 rounded-full border-2 border-brand-600 bg-white px-5 py-3 text-xl font-semibold text-brand-700">
+        <button type="button" onClick={onSlow} className="inline-flex min-h-16 items-center gap-2 rounded-full border-2 border-brand-600 bg-white px-6 py-3 text-xl font-semibold text-brand-700 hover:bg-brand-50">
           <SnailIcon className="size-7" />
           {S.listenSlow[lang]}
         </button>

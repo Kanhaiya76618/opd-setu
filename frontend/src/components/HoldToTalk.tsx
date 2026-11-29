@@ -6,7 +6,7 @@
 
 import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent, type ReactNode } from "react";
 import type { Language } from "../lib/api";
-import { CheckIcon, KeyboardIcon, MicIcon } from "./kiosk/icons";
+import { CheckIcon, KeyboardIcon, MicIcon, SpeakerIcon } from "./kiosk/icons";
 import { S } from "./kiosk/i18n";
 
 export type MicState = "idle" | "listening" | "processing" | "speaking";
@@ -116,29 +116,34 @@ export default function HoldToTalk({
 
   const listening = state === "listening";
   const busy = state === "processing";
+  const speaking = state === "speaking";
   const size = compact ? "size-32 sm:size-36" : "size-40 sm:size-48";
   const label =
-    state === "listening"
-      ? S.listening
-      : state === "processing"
-        ? S.understanding
-        : state === "speaking"
-          ? S.speaking
-          : S.holdToTalk;
+    listening ? S.listening : busy ? S.understanding : speaking ? S.speaking : S.holdToTalk;
+  const tone = listening
+    ? "bg-amber-700 hover:bg-amber-700"
+    : busy
+      ? "bg-slate-600"
+      : speaking
+        ? "bg-sky-800"
+        : "bg-brand-700 hover:bg-brand-600";
+  const halo = listening ? "bg-amber-400/40" : speaking ? "bg-sky-300/40" : "bg-brand-100";
 
   return (
-    <div className="flex w-full flex-col items-center gap-4">
+    <div className="flex w-full flex-col items-center gap-4" data-state={state}>
       {!micDisabled && (
         <div className="flex flex-col items-center gap-3">
           <div className={`relative grid place-items-center ${size}`}>
-            {listening && (
-              <>
-                <span
-                  className="absolute inset-0 rounded-full bg-amber-400/40"
-                  style={{ transform: `scale(${1.08 + level * 0.55})`, transition: "transform 80ms linear" }}
-                />
-                <span className="kiosk-ring absolute inset-0 rounded-full border-4 border-amber-500" />
-              </>
+            {/* soft halo: follows the voice while listening, breathes while idle/speaking */}
+            <span
+              aria-hidden="true"
+              className={`absolute inset-0 rounded-full ${halo} ${listening ? "" : "kiosk-breathe"}`}
+              style={listening ? { transform: `scale(${1.08 + level * 0.55})`, transition: "transform 80ms linear" } : undefined}
+            />
+            {listening && <span aria-hidden="true" className="kiosk-ring absolute inset-0 rounded-full border-4 border-amber-600" />}
+            {listening && <span aria-hidden="true" className="kiosk-ring absolute inset-0 rounded-full border-4 border-amber-600" style={{ animationDelay: ".7s" }} />}
+            {busy && (
+              <span aria-hidden="true" className="kiosk-spin absolute -inset-2 rounded-full border-[6px] border-slate-300 border-t-slate-700" />
             )}
             <button
               type="button"
@@ -155,18 +160,22 @@ export default function HoldToTalk({
               onKeyDown={onKeyDown}
               onKeyUp={onKeyUp}
               style={{ touchAction: "none", WebkitTouchCallout: "none", userSelect: "none" }}
-              className={`relative grid size-full place-items-center rounded-full text-white shadow-xl outline-offset-4 transition active:scale-95 disabled:opacity-70 ${
-                listening ? "bg-amber-600" : busy ? "bg-slate-500" : "bg-brand-700 hover:bg-brand-600"
-              }`}
+              className={`relative grid size-full place-items-center rounded-full text-white shadow-xl ring-4 ring-white outline-offset-6 transition-colors duration-200 active:scale-95 disabled:opacity-90 ${tone}`}
             >
               {busy ? (
-                <span className="kiosk-spin size-14 rounded-full border-4 border-white/40 border-t-white" />
+                <span className="flex items-end gap-1.5" aria-hidden="true">
+                  {[0, 1, 2].map((i) => (
+                    <span key={i} className="kiosk-dot size-4 rounded-full bg-white" style={{ animationDelay: `${i * 0.15}s` }} />
+                  ))}
+                </span>
+              ) : speaking ? (
+                <SpeakerIcon className={`kiosk-breathe ${compact ? "size-14" : "size-20"}`} />
               ) : (
                 <MicIcon className={compact ? "size-14" : "size-20"} />
               )}
             </button>
           </div>
-          <p className="text-center text-2xl font-semibold" lang={lang} aria-live="polite">
+          <p className="text-center text-2xl font-bold" lang={lang} aria-live="polite">
             {label[lang]}
           </p>
           {lang !== "en" && <p className="-mt-3 text-center text-base text-muted">{label.en}</p>}
@@ -174,7 +183,7 @@ export default function HoldToTalk({
       )}
 
       <div
-        className="min-h-16 w-full max-w-2xl rounded-2xl bg-surface px-5 py-3 text-center text-2xl leading-snug"
+        className="min-h-16 w-full max-w-2xl rounded-2xl border-2 border-line bg-white px-5 py-3 text-center text-2xl leading-snug"
         lang={lang}
         aria-live="polite"
         aria-label={S.youSaid.en}
@@ -182,7 +191,7 @@ export default function HoldToTalk({
         {caption ? (
           <span className={listening ? "italic text-slate-600" : "font-medium"}>{caption}</span>
         ) : (
-          <span className="text-slate-400">…</span>
+          <span className="text-slate-500">…</span>
         )}
       </div>
 
@@ -201,12 +210,12 @@ export default function HoldToTalk({
             lang={lang}
             placeholder={placeholder ?? S.typePlaceholder[lang]}
             aria-label={S.typeInstead.en}
-            className="min-w-0 flex-1 rounded-2xl border-2 border-slate-400 bg-white px-5 py-4 text-2xl focus:border-brand-700"
+            className="min-w-0 flex-1 min-h-16 rounded-2xl border-2 border-slate-500 bg-white px-5 py-4 text-2xl focus:border-brand-700"
           />
           <button
             type="submit"
             disabled={!text.trim() || busy}
-            className="inline-flex items-center gap-2 rounded-2xl bg-brand-700 px-6 text-xl font-semibold text-white disabled:opacity-50"
+            className="inline-flex min-h-16 items-center gap-2 rounded-2xl bg-brand-700 px-6 text-xl font-semibold text-white disabled:opacity-50"
           >
             <CheckIcon className="size-6" />
             {S.send[lang]}
@@ -216,7 +225,7 @@ export default function HoldToTalk({
         <button
           type="button"
           onClick={() => setTyping(true)}
-          className="inline-flex items-center gap-2 rounded-xl border-2 border-line bg-white px-5 py-3 text-xl font-medium text-brand-800"
+          className="inline-flex min-h-16 items-center gap-2 rounded-2xl border-2 border-line bg-white px-6 py-3 text-xl font-medium text-brand-800 transition-colors hover:bg-brand-50"
         >
           <KeyboardIcon className="size-6" />
           {S.typeInstead[lang]}

@@ -13,7 +13,7 @@ import {
   EmergencyScreen,
   PromptCard,
   ReadbackCard,
-  StepDots,
+  StageProgress,
   TeachbackBanner,
   TeachbackScreen,
   TokenScreen,
@@ -208,23 +208,50 @@ export default function Kiosk() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [promptKey, civic]);
 
-  // Poll while waiting (token called, doctor submits the plan).
+  // Poll while waiting (token called, doctor submits the plan): one request at a time, at most
+  // one every 3 s, paused while the tab is hidden and refreshed once when it becomes visible.
+  const sessionId = session?.id;
+  const waitingStage = !!session && WAITING.has(session.stage);
   useEffect(() => {
-    if (!session || !WAITING.has(session.stage)) return;
-    const id = window.setInterval(() => {
-      api.getSession(session.id).then(
-        (s) => {
-          const cur = sessionRef.current;
-          if (cur && (s.stage !== cur.stage || s.token?.status !== cur.token?.status || s.updated_at !== cur.updated_at)) {
-            setSession(s);
-            setTurn((t) => t + 1);
-          }
-        },
-        () => undefined,
-      );
-    }, 3000);
-    return () => window.clearInterval(id);
-  }, [session]);
+    if (!sessionId || !waitingStage) return;
+    let live = true;
+    let inflight = false;
+    let timer: number | undefined;
+    const tick = async () => {
+      if (!live || inflight || document.hidden) return;
+      inflight = true;
+      try {
+        const s = await api.getSession(sessionId);
+        const cur = sessionRef.current;
+        if (live && cur && (s.stage !== cur.stage || s.token?.status !== cur.token?.status || s.updated_at !== cur.updated_at)) {
+          setSession(s);
+          setTurn((t) => t + 1);
+        }
+      } catch {
+        /* keep the last known state */
+      } finally {
+        inflight = false;
+      }
+    };
+    const start = () => {
+      window.clearInterval(timer);
+      timer = window.setInterval(() => void tick(), 3000);
+    };
+    const onVisibility = () => {
+      if (document.hidden) window.clearInterval(timer);
+      else {
+        void tick();
+        start();
+      }
+    };
+    if (!document.hidden) start();
+    document.addEventListener("visibilitychange", onVisibility);
+    return () => {
+      live = false;
+      window.clearInterval(timer);
+      document.removeEventListener("visibilitychange", onVisibility);
+    };
+  }, [sessionId, waitingStage]);
 
   useEffect(
     () => () => {
@@ -276,6 +303,8 @@ export default function Kiosk() {
     body = <FeedbackFlow session={session} voice={voice} onClose={() => setCivic(null)} />;
   } else if (stage && WAITING.has(stage)) {
     body = (
+      <>
+      <StageProgress stage="token" lang={lang} />
       <TokenScreen session={session}>
         {stage !== "consult" && <CivicOffers lang={lang} onPick={setCivic} />}
         {stage === "consult" && (
@@ -284,6 +313,7 @@ export default function Kiosk() {
           </p>
         )}
       </TokenScreen>
+      </>
     );
   } else if (stage === "teachback") {
     body = (
@@ -322,7 +352,7 @@ export default function Kiosk() {
   } else {
     body = (
       <div className="flex w-full flex-col items-center gap-6">
-        <StepDots stage={stage ?? "consent"} />
+        <StageProgress stage={stage ?? "consent"} lang={lang} />
         <PromptCard session={session} onReplay={() => void voice.say(session.prompt.text_native)} speaking={voice.state === "speaking"} />
         {stage === "readback" && <ReadbackCard session={session} />}
         {Controls()}
@@ -381,9 +411,9 @@ export default function Kiosk() {
   }
 
   return (
-    <div className="flex min-h-dvh flex-col bg-white">
+    <div className="flex min-h-dvh flex-col bg-gradient-to-b from-brand-50 via-white to-white">
       <KioskStyles />
-      <header className="border-b-2 border-line bg-white">
+      <header className="sticky top-0 z-30 border-b-2 border-line bg-white/95 backdrop-blur">
         <div className="mx-auto flex max-w-3xl items-center gap-3 px-4 py-3">
           <Link to="/" className="flex items-center gap-2 text-xl font-bold text-brand-700 no-underline">
             <img src="/favicon.svg" alt="" className="size-8" />
@@ -395,14 +425,14 @@ export default function Kiosk() {
               <span lang={lang} className="rounded-full bg-brand-100 px-3 py-1 text-lg font-semibold text-brand-800">
                 {LANGUAGES[lang].label}
               </span>
-              <button type="button" onClick={restart} className="rounded-xl border-2 border-line px-3 py-1.5 text-base font-medium">
+              <button type="button" onClick={restart} className="min-h-12 rounded-xl border-2 border-slate-500 bg-white px-4 py-2 text-lg font-semibold hover:bg-slate-50">
                 {demo ? S.stopDemo.en : S.startOver.en}
               </button>
             </>
           )}
         </div>
       </header>
-      <main className="mx-auto flex w-full max-w-3xl flex-1 flex-col items-center gap-6 px-4 py-6 sm:py-8">{body}</main>
+      <main className="mx-auto flex w-full max-w-3xl flex-1 flex-col items-center gap-6 px-4 py-6 sm:py-8 lg:max-w-4xl">{body}</main>
       <footer className="border-t-2 border-line bg-surface">
         <div className="mx-auto max-w-3xl px-4 py-3">
           <p className="text-center text-sm text-muted">{SAFETY_COPY}</p>
@@ -448,8 +478,8 @@ function StartScreen({
   return (
     <div className="flex w-full flex-col items-center gap-6">
       <div className="text-center">
-        <p className="text-4xl font-bold text-brand-800">வணக்கம் · नमस्ते · Welcome</p>
-        <p className="mt-2 text-xl text-muted">
+        <p className="text-3xl font-bold text-brand-800 sm:text-5xl">வணக்கம் · नमस्ते · Welcome</p>
+        <p className="mt-3 text-xl text-muted sm:text-2xl">
           <span lang="ta">உங்கள் மொழியைத் தேர்ந்தெடுக்கவும்</span> · <span lang="hi">अपनी भाषा चुनें</span> · Choose your language
         </p>
       </div>
@@ -459,9 +489,9 @@ function StartScreen({
             key={l}
             type="button"
             onClick={() => onLang(l)}
-            className="kiosk-rise flex min-h-40 flex-col items-center justify-center gap-1 rounded-[2rem] border-4 border-brand-700 bg-brand-50 p-5 shadow-md transition hover:bg-brand-100 active:scale-95"
+            className="kiosk-rise flex min-h-28 flex-col items-center justify-center gap-0 rounded-[2rem] border-4 border-brand-700 bg-white p-5 shadow-lg transition hover:bg-brand-50 active:scale-[.97] sm:min-h-44"
           >
-            <span lang={l} className="text-5xl font-black text-brand-800">
+            <span lang={l} className="text-5xl font-black text-brand-800 sm:text-6xl">
               {LANGUAGES[l].label}
             </span>
             <span className="text-xl text-muted">{LANGUAGES[l].english}</span>
@@ -473,7 +503,7 @@ function StartScreen({
           type="button"
           onClick={onSay}
           disabled={voice.state === "listening"}
-          className="inline-flex items-center gap-3 rounded-full border-2 border-brand-600 bg-white px-6 py-3 text-xl font-semibold text-brand-700"
+          className="inline-flex min-h-16 items-center gap-3 rounded-full border-2 border-brand-600 bg-white px-7 py-3 text-xl font-semibold text-brand-700 hover:bg-brand-50"
         >
           <MicIcon className={`size-7 ${voice.state === "listening" ? "animate-pulse text-amber-600" : ""}`} />
           {voice.state === "listening" ? "Listening… தமிழ் / हिन्दी / English" : "Or say your language"}
@@ -494,12 +524,12 @@ function StartScreen({
         <p className="mb-3 text-base text-muted">A scripted patient speaks every answer by itself, and the whole flow runs.</p>
         <div className="flex flex-wrap gap-3">
           {paati && (
-            <button type="button" onClick={() => onSample(paati)} className="inline-flex items-center gap-2 rounded-2xl bg-brand-700 px-6 py-4 text-xl font-bold text-white shadow">
+            <button type="button" onClick={() => onSample(paati)} className="inline-flex min-h-16 items-center gap-2 rounded-2xl bg-brand-700 px-6 py-4 text-xl font-bold text-white shadow hover:bg-brand-600">
               <PlayIcon className="size-6" /> Try Paati's visit
             </button>
           )}
           {others.map((s) => (
-            <button key={s.id} type="button" onClick={() => onSample(s)} className="inline-flex items-center gap-2 rounded-2xl border-2 border-brand-600 bg-white px-5 py-4 text-lg font-semibold text-brand-800">
+            <button key={s.id} type="button" onClick={() => onSample(s)} className="inline-flex min-h-16 items-center gap-2 rounded-2xl border-2 border-brand-600 bg-white px-5 py-4 text-lg font-semibold text-brand-800 hover:bg-brand-50">
               <PlayIcon className="size-5" /> {s.label}
             </button>
           ))}
