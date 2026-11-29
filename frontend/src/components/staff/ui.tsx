@@ -1,0 +1,170 @@
+import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
+import { Link } from "react-router-dom";
+import { api, type DepartmentId, type HospitalEvent, type QueueItem } from "../../lib/api";
+import { useHospitalSocket } from "../../lib/ws";
+import { PlayIcon, StopIcon } from "./icons";
+
+/** Wide, dense frame for staff screens. */
+export function StaffShell({
+  title,
+  subtitle,
+  right,
+  children,
+}: {
+  title: string;
+  subtitle?: string;
+  right?: ReactNode;
+  children: ReactNode;
+}) {
+  return (
+    <div className="flex min-h-dvh flex-col bg-slate-50">
+      <header className="border-b border-line bg-white">
+        <div className="mx-auto flex max-w-[1500px] flex-wrap items-center gap-x-5 gap-y-1 px-4 py-2.5">
+          <Link to="/" className="flex items-center gap-2 font-bold text-brand-700 no-underline">
+            <img src="/favicon.svg" alt="" className="size-7" />
+            OPD Setu
+          </Link>
+          <div className="flex-1">
+            <h1 className="text-xl font-bold leading-tight">{title}</h1>
+            {subtitle && <p className="text-sm text-muted">{subtitle}</p>}
+          </div>
+          {right}
+        </div>
+      </header>
+      <main className="mx-auto w-full max-w-[1500px] flex-1 px-4 py-4">{children}</main>
+    </div>
+  );
+}
+
+export function Card({
+  title,
+  right,
+  children,
+  className = "",
+}: {
+  title?: ReactNode;
+  right?: ReactNode;
+  children: ReactNode;
+  className?: string;
+}) {
+  return (
+    <section className={`rounded-xl border border-line bg-white shadow-sm ${className}`}>
+      {title && (
+        <div className="flex items-center justify-between gap-2 border-b border-slate-100 px-4 py-2.5">
+          <h2 className="text-base font-bold">{title}</h2>
+          {right}
+        </div>
+      )}
+      <div className="p-4">{children}</div>
+    </section>
+  );
+}
+
+const TONES = {
+  gray: "bg-slate-100 text-slate-700",
+  green: "bg-emerald-100 text-emerald-800",
+  amber: "bg-amber-100 text-amber-800",
+  red: "bg-red-100 text-red-800",
+  blue: "bg-sky-100 text-sky-800",
+  violet: "bg-violet-100 text-violet-800",
+} as const;
+
+export function Badge({ tone = "gray", children }: { tone?: keyof typeof TONES; children: ReactNode }) {
+  return (
+    <span className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-xs font-semibold ${TONES[tone]}`}>
+      {children}
+    </span>
+  );
+}
+
+export const btn =
+  "inline-flex items-center justify-center gap-1.5 rounded-lg px-3.5 py-2 text-sm font-semibold transition disabled:cursor-not-allowed disabled:opacity-50";
+export const btnPrimary = `${btn} bg-brand-600 text-white hover:bg-brand-700`;
+export const btnGhost = `${btn} border border-line bg-white text-ink hover:bg-slate-50`;
+export const btnDanger = `${btn} bg-red-700 text-white hover:bg-red-800`;
+
+/** The "patient's own words as evidence" button: plays the recorded clip. */
+export function ClipButton({ clipId, label = "Play patient's recording" }: { clipId?: string | null; label?: string }) {
+  const audio = useRef<HTMLAudioElement | null>(null);
+  const [playing, setPlaying] = useState(false);
+
+  useEffect(() => () => audio.current?.pause(), []);
+
+  if (!clipId) {
+    return (
+      <span
+        title="No recording for this line"
+        className="inline-flex size-7 shrink-0 items-center justify-center rounded-full bg-slate-100 text-slate-300"
+      >
+        <PlayIcon className="size-3.5" />
+      </span>
+    );
+  }
+
+  const toggle = () => {
+    if (playing && audio.current) {
+      audio.current.pause();
+      setPlaying(false);
+      return;
+    }
+    const a = new Audio(api.clipUrl(clipId));
+    audio.current = a;
+    a.onended = a.onpause = a.onerror = () => setPlaying(false);
+    setPlaying(true);
+    a.play().catch(() => setPlaying(false));
+  };
+
+  return (
+    <button
+      type="button"
+      onClick={toggle}
+      aria-label={label}
+      title={label}
+      className={`inline-flex size-7 shrink-0 items-center justify-center rounded-full text-white transition ${
+        playing ? "bg-amber-600" : "bg-brand-600 hover:bg-brand-700"
+      }`}
+    >
+      {playing ? <StopIcon className="size-3.5" /> : <PlayIcon className="size-3.5" />}
+    </button>
+  );
+}
+
+export function Connection({ connected }: { connected: boolean }) {
+  return (
+    <span className="flex items-center gap-1.5 text-xs font-medium text-muted" role="status">
+      <span className={`size-2.5 rounded-full ${connected ? "bg-emerald-500" : "bg-red-500"}`} />
+      {connected ? "Live" : "Reconnecting…"}
+    </span>
+  );
+}
+
+export function timeOf(iso: string): string {
+  const d = new Date(iso);
+  return Number.isNaN(d.getTime()) ? iso : d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" });
+}
+
+/** Queue items (optionally for one department), refreshed on queue/token websocket events. */
+export function useQueue(department?: DepartmentId): { items: QueueItem[]; connected: boolean; error: string | null; reload: () => void } {
+  const [items, setItems] = useState<QueueItem[]>([]);
+  const [error, setError] = useState<string | null>(null);
+  const reload = useCallback(() => {
+    api.getQueue(department).then(
+      (q) => {
+        setItems(q);
+        setError(null);
+      },
+      (e: unknown) => setError(e instanceof Error ? e.message : "Cannot load queue"),
+    );
+  }, [department]);
+
+  useEffect(() => {
+    reload();
+    const t = window.setInterval(reload, 15000);
+    return () => window.clearInterval(t);
+  }, [reload]);
+
+  const { connected } = useHospitalSocket((ev: HospitalEvent) => {
+    if (ev.type === "queue.updated" || ev.type === "token.called") reload();
+  });
+  return { items, connected, error, reload };
+}

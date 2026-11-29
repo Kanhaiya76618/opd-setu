@@ -1,19 +1,198 @@
-import PageShell from "../../components/PageShell";
-import Placeholder from "../../components/Placeholder";
+import { useCallback, useEffect, useState } from "react";
+import { Link } from "react-router-dom";
+import TracePanel from "../../components/TracePanel";
+import { AlertIcon, PrintIcon, VolumeIcon } from "../../components/staff/icons";
+import { playAlarm, unlockAudio } from "../../components/staff/speech";
+import { Badge, btnDanger, btnGhost, Card, Connection, StaffShell, timeOf, useQueue } from "../../components/staff/ui";
+import {
+  api,
+  DEPARTMENTS,
+  EMERGENCY_COUNTER,
+  LANGUAGES,
+  type DepartmentId,
+  type Grievance,
+  type RedFlagAlert,
+  type Session,
+} from "../../lib/api";
+import { useHospitalSocket } from "../../lib/ws";
 
-// Hospital / civic desk (docs/ARCHITECTURE.md section 2, steps 2, 3 and 5). TODO(desk agent).
-export default function Desk() {
+const DEPT_IDS = Object.keys(DEPARTMENTS) as DepartmentId[];
+
+interface Alert extends RedFlagAlert {
+  session?: Session | null;
+  acked?: boolean;
+}
+
+function AlertCard({ a, onAck }: { a: Alert; onAck: () => void }) {
+  const s = a.session;
+  const flags = a.red_flags.map((r) => r.label_en).join(", ");
+  const since = s?.intake.duration_days != null ? `${s.intake.duration_days} day(s)` : s?.intake.complaint_text ?? "not stated";
+  const age = s?.intake.age != null ? `${s.intake.age} y` : s?.intake.age_group ?? "age unknown";
   return (
-    <PageShell title="Hospital desk">
-      <Placeholder
-        section="section 2 (steps 2, 3, 5)"
-        plan={[
-          "Live red-flag alerts (redflag.alert)",
-          "Cases routed to General Medicine for review",
-          "Scheme eligibility checks (PM-JAY / CMCHIS)",
-          "Voice grievances with a completeness checklist",
-        ]}
-      />
-    </PageShell>
+    <article className={`rounded-xl border-2 p-4 ${a.acked ? "border-slate-300 bg-slate-50 text-slate-600" : "ring-4 ring-red-300 border-red-600 bg-red-50 text-red-950"}`}>
+      <div className="flex items-start gap-3">
+        <AlertIcon className="size-7 shrink-0 text-red-700" />
+        <div className="min-w-0 flex-1 space-y-0.5 text-base">
+          <p><strong>What:</strong> {flags}</p>
+          <p><strong>Since:</strong> {since} · matched “{a.red_flags.map((r) => r.matched).join("”, “")}”</p>
+          <p><strong>Who:</strong> {a.patient_name ?? "Unnamed"}, {age}, speaks {LANGUAGES[a.language].english} → send to {EMERGENCY_COUNTER}</p>
+        </div>
+        <div className="flex shrink-0 flex-col items-end gap-1.5">
+          <span className="font-mono text-xs">{timeOf(a.ts)}</span>
+          {!a.acked && <button type="button" className={btnDanger} onClick={onAck}>Acknowledge</button>}
+        </div>
+      </div>
+    </article>
+  );
+}
+
+function printGrievance(g: Grievance) {
+  const w = window.open("", "_blank", "width=800,height=900");
+  if (!w) return;
+  const esc = (t: string) => t.replace(/[&<>]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;" })[c]!);
+  const rows = Object.entries(g.fields).map(([k, v]) => `<tr><th>${esc(k.replace(/_/g, " "))}</th><td>${esc(String(v))}</td></tr>`).join("");
+  w.document.write(`<!doctype html><html><head><meta charset="utf-8"><title>Grievance ${esc(g.id)}</title>
+<style>body{font:16px/1.5 system-ui,"Noto Sans Tamil","Noto Sans Devanagari",sans-serif;max-width:700px;margin:2rem auto;color:#111}
+h1{font-size:22px;border-bottom:3px solid #0f766e;padding-bottom:6px}table{border-collapse:collapse;width:100%}th,td{border:1px solid #ccc;padding:6px 10px;text-align:left;vertical-align:top}th{width:35%;background:#f3f4f6;text-transform:capitalize}
+.ref{font:700 20px monospace}.draft{white-space:pre-wrap;border:1px solid #ccc;padding:12px;margin:12px 0}small{color:#555}</style></head><body>
+<h1>Public grievance filing &mdash; OPD Setu</h1>
+<p>Reference number: <span class="ref">${esc(g.id)}</span><br>Category: <b>${esc(g.category)}</b> &middot; Status: ${esc(g.status)} &middot; Completeness: ${Math.round(g.completeness * 100)}%<br>Date: ${esc(new Date(g.created_at).toLocaleString())}</p>
+<table>${rows}</table>
+${g.missing_fields.length ? `<p><b>Missing:</b> ${esc(g.missing_fields.join(", "))}</p>` : ""}
+<h3>Grievance (English)</h3><div class="draft">${esc(g.draft_en)}</div>
+<h3>Patient's language</h3><div class="draft">${esc(g.draft_native)}</div>
+<small>OPD Setu does not diagnose. It helps you reach the right doctor and understand their advice.</small>
+<script>window.onload=()=>window.print()</script></body></html>`);
+  w.document.close();
+}
+
+function GrievanceRow({ g }: { g: Grievance }) {
+  const pct = Math.round(g.completeness * 100);
+  return (
+    <li className="rounded-lg border border-slate-200 p-3">
+      <div className="flex flex-wrap items-center gap-2">
+        <span className="font-mono text-sm font-bold">{g.id}</span>
+        <Badge tone="blue">{g.category}</Badge>
+        <Badge tone={g.status === "filed" ? "green" : "gray"}>{g.status}</Badge>
+        <span className="ml-auto text-xs text-muted">{timeOf(g.created_at)}</span>
+        <button type="button" className={btnGhost} onClick={() => printGrievance(g)}><PrintIcon className="size-4" /> Print</button>
+      </div>
+      <div className="mt-2 flex items-center gap-2">
+        <div className="h-2 flex-1 overflow-hidden rounded-full bg-slate-200" role="progressbar" aria-valuenow={pct} aria-valuemin={0} aria-valuemax={100} aria-label="Completeness">
+          <div className={`h-full ${pct >= 100 ? "bg-emerald-500" : "bg-amber-500"}`} style={{ width: `${pct}%` }} />
+        </div>
+        <span className="w-10 text-right text-xs font-semibold">{pct}%</span>
+      </div>
+      {g.missing_fields.length > 0 ? (
+        <p className="mt-1 text-sm text-amber-800">Missing: {g.missing_fields.join(", ")}</p>
+      ) : (
+        <p className="mt-1 text-sm text-emerald-700">All required details captured.</p>
+      )}
+      <p className="mt-1 line-clamp-2 text-sm text-slate-600">{g.draft_en}</p>
+    </li>
+  );
+}
+
+export default function Desk() {
+  const [alerts, setAlerts] = useState<Alert[]>([]);
+  const [grievances, setGrievances] = useState<Grievance[]>([]);
+  const [sound, setSound] = useState(false);
+  const { items, reload } = useQueue();
+
+  const loadGrievances = useCallback(() => {
+    api.listGrievances().then(setGrievances, () => undefined);
+  }, []);
+  useEffect(loadGrievances, [loadGrievances]);
+
+  const { connected } = useHospitalSocket((ev) => {
+    if (ev.type === "redflag.alert") {
+      const alert: Alert = { ...ev.data };
+      setAlerts((p) => [alert, ...p]);
+      if (sound) playAlarm();
+      api.getSession(alert.session_id).then((session) => setAlerts((p) => p.map((x) => (x === alert ? { ...x, session } : x))), () => undefined);
+    } else if (ev.type === "grievance.created") {
+      setGrievances((p) => [ev.data, ...p.filter((g) => g.id !== ev.data.id)]);
+    }
+  });
+
+  const open = alerts.filter((a) => !a.acked);
+  const review = items.filter((i) => i.needs_review && i.status !== "done");
+
+  return (
+    <StaffShell
+      title="Hospital desk"
+      subtitle="Agents listen and propose. Rules decide. The doctor approves."
+      right={
+        <div className="flex items-center gap-3">
+          <Connection connected={connected} />
+          <button
+            type="button"
+            className={sound ? btnGhost : btnDanger}
+            onClick={() => { unlockAudio(); setSound(true); playAlarm(); }}
+          >
+            <VolumeIcon className="size-4" /> {sound ? "Alarm sound on" : "Enable alarm sound"}
+          </button>
+        </div>
+      }
+    >
+      <div className="space-y-4">
+        <Card
+          title={<span className="flex items-center gap-2">Red-flag alerts {open.length > 0 && <Badge tone="red">{open.length} open</Badge>}</span>}
+          className={open.length ? "border-red-400" : ""}
+        >
+          {alerts.length === 0 ? (
+            <p className="text-sm text-muted">No emergencies. Patients with red flags are sent to {EMERGENCY_COUNTER} and appear here instantly.</p>
+          ) : (
+            <div className="space-y-2">
+              {alerts.map((a, i) => (
+                <AlertCard key={`${a.session_id}-${a.ts}-${i}`} a={a} onAck={() => setAlerts((p) => p.map((x) => (x === a ? { ...x, acked: true } : x)))} />
+              ))}
+            </div>
+          )}
+        </Card>
+
+        <div className="grid gap-4 xl:grid-cols-[1.1fr_1fr]">
+          <Card title="All departments" right={<button type="button" className="text-xs font-semibold text-brand-700 hover:underline" onClick={reload}>Refresh</button>}>
+            <div className="grid grid-cols-2 gap-2 md:grid-cols-4">
+              {DEPT_IDS.map((id) => {
+                const mine = items.filter((i) => i.department === id);
+                const waiting = mine.filter((i) => i.status === "waiting").length;
+                const called = mine.filter((i) => i.status === "called").length;
+                return (
+                  <Link key={id} to={`/doctor/${id}`} className="rounded-lg border border-slate-200 p-2.5 text-ink no-underline hover:border-brand-600 hover:bg-brand-50">
+                    <p className="truncate text-sm font-semibold">{DEPARTMENTS[id].name.replace(/ \(.*\)/, "")}</p>
+                    <p className="text-xs text-muted">{DEPARTMENTS[id].room}</p>
+                    <p className="mt-1 flex items-baseline gap-2"><span className="text-3xl font-extrabold leading-none">{waiting}</span><span className="text-xs text-muted">waiting{called ? ` · ${called} in room` : ""}</span></p>
+                  </Link>
+                );
+              })}
+            </div>
+            <h3 className="mb-1 mt-4 text-sm font-bold">Needs review ({review.length})</h3>
+            {review.length === 0 ? (
+              <p className="text-sm text-muted">Nothing flagged for review.</p>
+            ) : (
+              <ul className="space-y-1">
+                {review.map((r) => (
+                  <li key={r.token} className="flex flex-wrap items-center gap-2 rounded-lg bg-amber-50 px-3 py-1.5 text-sm">
+                    <strong className="font-mono">{r.token}</strong>
+                    <span>{r.patient_name ?? "Patient"}</span>
+                    <span className="text-muted">routed to {DEPARTMENTS[r.department].name.replace(/ \(.*\)/, "")}</span>
+                    {r.summary_en && <span className="basis-full truncate text-xs text-slate-600">{r.summary_en}</span>}
+                  </li>
+                ))}
+              </ul>
+            )}
+          </Card>
+
+          <Card title={`Grievances (${grievances.length})`} right={<button type="button" className="text-xs font-semibold text-brand-700 hover:underline" onClick={loadGrievances}>Refresh</button>}>
+            {grievances.length === 0 ? <p className="text-sm text-muted">No grievances filed yet.</p> : <ul className="max-h-[28rem] space-y-2 overflow-y-auto">{grievances.map((g) => <GrievanceRow key={g.id} g={g} />)}</ul>}
+          </Card>
+        </div>
+
+        <Card title="Agent trace" right={<span className="text-xs text-muted">Every step: agent, decision, provider, rules vs LLM, latency</span>}>
+          <TracePanel maxHeight="30rem" />
+        </Card>
+      </div>
+    </StaffShell>
   );
 }

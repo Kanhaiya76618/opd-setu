@@ -1,28 +1,510 @@
-import PageShell from "../../components/PageShell";
-import Placeholder from "../../components/Placeholder";
+// Patient kiosk (docs/ARCHITECTURE.md section 2). The whole flow is driven by the backend
+// Session.stage and Session.prompt; this page only speaks, listens, sends and renders.
 
-// Patient kiosk (docs/ARCHITECTURE.md section 2, steps 1-5). TODO(kiosk agent).
+import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
+import { Link, useSearchParams } from "react-router-dom";
+import HoldToTalk from "../../components/HoldToTalk";
+import TracePanel from "../../components/TracePanel";
+import KioskStyles from "../../components/kiosk/KioskStyles";
+import { CivicOffers, EligibilityFlow, FeedbackFlow } from "../../components/kiosk/Civic";
+import {
+  BigButton,
+  Bi,
+  EmergencyScreen,
+  PromptCard,
+  ReadbackCard,
+  StepDots,
+  TeachbackBanner,
+  TeachbackScreen,
+  TokenScreen,
+  YesNoButtons,
+  ChoiceButtons,
+} from "../../components/kiosk/Screens";
+import { ChevronIcon, CheckIcon, PlayIcon, TraceIcon, MicIcon } from "../../components/kiosk/icons";
+import { SERVER_DOWN, S, detectLanguage, roomLabel } from "../../components/kiosk/i18n";
+import { useVoice } from "../../components/kiosk/useVoice";
+import { api, LANGUAGES, SAFETY_COPY, type Language, type Sample, type Session, type UtteranceSource } from "../../lib/api";
+import { canListen, startAlarm } from "../../lib/speech";
+import { useStatus } from "../../lib/useStatus";
+
+const INTERACTIVE = new Set(["consent", "name", "complaint", "followups", "readback", "teachback"]);
+const WAITING = new Set(["token", "civic", "waiting", "consult"]);
+const YES: Record<Language, string> = { ta: "சரி", hi: "हाँ", en: "yes" };
+const NO: Record<Language, string> = { ta: "இல்லை", hi: "नहीं", en: "no" };
+
+const SAMPLE_ALIASES: Record<string, (s: Sample) => boolean> = {
+  paati: (s) => /paati/i.test(s.id + s.label),
+  toothache_hi: (s) => /tooth/i.test(s.id + s.label),
+  chestpain_ta: (s) => /chest/i.test(s.id + s.label),
+};
+
 export default function Kiosk() {
-  return (
-    <PageShell
-      title="Patient kiosk"
-      subtitle={
-        <>
-          <span lang="ta">நோயாளர் பதிவு</span> · <span lang="hi">मरीज़ पंजीकरण</span>
-        </>
+  const [params, setParams] = useSearchParams();
+  const status = useStatus();
+  const [session, setSession] = useState<Session | null>(null);
+  const [turn, setTurn] = useState(0);
+  const [samples, setSamples] = useState<Sample[]>([]);
+  const [demo, setDemo] = useState<string | null>(null); // label of running sample
+  const [demoLine, setDemoLine] = useState("");
+  const [civic, setCivic] = useState<null | "eligibility" | "feedback">(null);
+  const [error, setError] = useState<string | null>(null);
+  const [alarmOn, setAlarmOn] = useState(false);
+  const [traceOpen, setTraceOpen] = useState(false);
+  const uiLang: Language = session?.language ?? "en";
+  const voice = useVoice(uiLang);
+  const sessionRef = useRef<Session | null>(null);
+  const demoQueue = useRef<string[]>([]);
+  const spoken = useRef<string>("");
+  const alarmStop = useRef<(() => void) | null>(null);
+  sessionRef.current = session;
+
+  const noMic = !canListen();
+
+  useEffect(() => {
+    api.getSamples().then(setSamples, () => undefined);
+  }, []);
+
+  const applySession = useCallback((s: Session) => {
+    setSession(s);
+    setTurn((t) => t + 1);
+  }, []);
+
+  const begin = useCallback(
+    async (language: Language, sample?: Sample) => {
+      setError(null);
+      voice.halt();
+      voice.setCaption("");
+      voice.setNotice(null);
+      spoken.current = "";
+      demoQueue.current = sample ? [...sample.utterances] : [];
+      setDemo(sample ? sample.label : null);
+      setCivic(null);
+      try {
+        applySession(await api.createSession(language));
+      } catch {
+        setError(SERVER_DOWN[language]);
+        setDemo(null);
       }
-    >
-      <Placeholder
-        section="section 2 (steps 1-5)"
-        plan={[
-          "Pick or say a language: Tamil, Hindi, English",
-          "Spoken consent, name, problem, up to 5 follow-up questions",
-          "Read-back in the patient's language; confirm or correct by voice",
-          "Emergency screen for red flags (Counter 1)",
-          "Token and room, spoken and shown; civic offers while waiting",
-          "Sample patients for demos without a microphone",
-        ]}
+    },
+    [applySession, voice],
+  );
+
+  const restart = useCallback(() => {
+    voice.halt();
+    alarmStop.current?.();
+    setAlarmOn(false);
+    demoQueue.current = [];
+    setDemo(null);
+    setDemoLine("");
+    setSession(null);
+    setCivic(null);
+    voice.setCaption("");
+    voice.setNotice(null);
+    setParams({}, { replace: true });
+  }, [voice, setParams]);
+
+  const startSample = useCallback(
+    (sample: Sample) => void begin(sample.language, sample),
+    [begin],
+  );
+
+  // Deep link: /kiosk?sample=paati|toothache_hi|chestpain_ta
+  const deepLinked = useRef(false);
+  useEffect(() => {
+    const key = params.get("sample");
+    if (!key || deepLinked.current || session || !samples.length) return;
+    const match = samples.find((s) => s.id === key) ?? samples.find(SAMPLE_ALIASES[key] ?? (() => false));
+    if (match) {
+      deepLinked.current = true;
+      startSample(match);
+    }
+  }, [params, samples, session, startSample]);
+
+  const submit = useCallback(
+    async (text: string, source: UtteranceSource, audio?: Blob) => {
+      const s = sessionRef.current;
+      if (!s || !text.trim()) return;
+      voice.setState("processing");
+      voice.setCaption(text);
+      voice.setNotice(null);
+      try {
+        const res = await api.sendUtterance(s.id, text, source);
+        // Evidence clip: index of this answer in transcript_native after the response.
+        if (audio) {
+          const idx = Math.max(0, res.session.intake.transcript_native.length - 1);
+          api.uploadAudio(s.id, audio, idx).catch(() => undefined);
+        }
+        applySession(res.session);
+      } catch {
+        voice.setNotice(SERVER_DOWN[s.language]);
+        voice.setState("idle");
+      }
+    },
+    [applySession, voice],
+  );
+
+  const listenAndSubmit = useCallback(
+    async (autoStop: boolean) => {
+      const r = await voice.listenOnce(autoStop);
+      if (r) await submit(r.text, r.source, r.audio);
+    },
+    [voice, submit],
+  );
+
+  // Speak the prompt for every new stage/prompt, then listen (or play the demo patient's line).
+  const promptKey = session
+    ? `${session.id}|${session.stage}|${session.prompt.text_native}|${turn}|${session.token?.status ?? ""}|${session.teachback?.attempts ?? ""}`
+    : "";
+  useEffect(() => {
+    const s = sessionRef.current;
+    if (!s || civic) return;
+    let live = true;
+    const lang = s.language;
+    (async () => {
+      const interactive = INTERACTIVE.has(s.stage);
+      if (!interactive && spoken.current === promptKey) return;
+      if (s.stage === "emergency") {
+        demoQueue.current = [];
+        setAlarmOn(true);
+        alarmStop.current?.();
+        alarmStop.current = startAlarm();
+        await new Promise((r) => setTimeout(r, 3500));
+        alarmStop.current?.();
+        alarmStop.current = null;
+        if (!live) return;
+        setAlarmOn(false);
+      }
+      if (s.stage === "teachback" && s.teachback && !s.teachback.passed && s.teachback.attempts > 0 && s.instructions_native) {
+        if (!(await voice.say(S.tbRetry[lang]))) return;
+        if (!(await voice.say(s.instructions_native, { rate: 0.8 }))) return;
+      }
+      if (s.token?.status === "called" && WAITING.has(s.stage)) {
+        spoken.current = promptKey;
+        await voice.say(`${S.yourTurn[lang]}. ${roomLabel(s.token.room, lang)}`);
+        return;
+      }
+      if (!(await voice.say(s.prompt.text_native))) return;
+      if (!live) return;
+      if (!interactive) {
+        spoken.current = promptKey;
+        return;
+      }
+      const next = demoQueue.current.shift();
+      if (next !== undefined) {
+        setDemoLine(next);
+        await new Promise((r) => setTimeout(r, 600));
+        if (!(await voice.say(next))) return;
+        setDemoLine("");
+        await submit(next, "sample");
+        return;
+      }
+      if (s.stage === "teachback" && s.teachback?.passed) return;
+      if (!noMic && s.prompt.expects !== "none") await listenAndSubmit(true);
+    })();
+    return () => {
+      live = false;
+      voice.halt();
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [promptKey, civic]);
+
+  // Poll while waiting (token called, doctor submits the plan).
+  useEffect(() => {
+    if (!session || !WAITING.has(session.stage)) return;
+    const id = window.setInterval(() => {
+      api.getSession(session.id).then(
+        (s) => {
+          const cur = sessionRef.current;
+          if (cur && (s.stage !== cur.stage || s.token?.status !== cur.token?.status || s.updated_at !== cur.updated_at)) {
+            setSession(s);
+            setTurn((t) => t + 1);
+          }
+        },
+        () => undefined,
+      );
+    }, 3000);
+    return () => window.clearInterval(id);
+  }, [session]);
+
+  useEffect(
+    () => () => {
+      alarmStop.current?.();
+    },
+    [],
+  );
+
+  const muteAlarm = () => {
+    alarmStop.current?.();
+    alarmStop.current = null;
+    setAlarmOn(false);
+  };
+
+  const sayLanguageChoice = async () => {
+    const r = await voice.listenOnce(true, "en");
+    const l = r ? detectLanguage(r.text) : null;
+    if (l) void begin(l);
+    else if (r) voice.setNotice("Please say Tamil, Hindi or English, or tap a tile.");
+  };
+
+  // ------------------------------------------------------------------------ render
+  const lang = uiLang;
+  const stage = session?.stage;
+  const demoRunning = demo !== null && (demoQueue.current.length > 0 || demoLine !== "");
+  const paati = samples.find((s) => s.id === "paati") ?? samples.find(SAMPLE_ALIASES.paati);
+  const otherSamples = samples.filter((s) => s !== paati);
+
+  let body: ReactNode;
+  if (!session) {
+    body = (
+      <StartScreen
+        voice={voice}
+        error={error}
+        noMic={noMic}
+        paati={paati}
+        others={otherSamples}
+        onLang={(l) => void begin(l)}
+        onSample={startSample}
+        onSay={sayLanguageChoice}
+        sttBrowser={status.state === "ready" ? status.status.providers.stt === "browser" : true}
       />
-    </PageShell>
+    );
+  } else if (stage === "emergency") {
+    body = <EmergencyScreen session={session} alarmOn={alarmOn} onMute={muteAlarm} onRestart={restart} />;
+  } else if (civic === "eligibility") {
+    body = <EligibilityFlow session={session} voice={voice} onClose={() => setCivic(null)} />;
+  } else if (civic === "feedback") {
+    body = <FeedbackFlow session={session} voice={voice} onClose={() => setCivic(null)} />;
+  } else if (stage && WAITING.has(stage)) {
+    body = (
+      <TokenScreen session={session}>
+        {stage !== "consult" && <CivicOffers lang={lang} onPick={setCivic} />}
+        {stage === "consult" && (
+          <p lang={lang} className="text-2xl font-semibold">
+            {S.inConsult[lang]}
+          </p>
+        )}
+      </TokenScreen>
+    );
+  } else if (stage === "teachback") {
+    body = (
+      <div className="flex w-full flex-col items-center gap-6">
+        <TeachbackScreen
+          session={session}
+          speaking={voice.state === "speaking"}
+          onListen={() => void voice.say(session.instructions_native ?? session.prompt.text_native)}
+          onSlow={() => void voice.say(session.instructions_native ?? session.prompt.text_native, { rate: 0.75 })}
+        />
+        <TeachbackBanner session={session} />
+        {!session.teachback?.passed && (
+          <>
+            <PromptCard session={session} onReplay={() => void voice.say(session.prompt.text_native)} speaking={voice.state === "speaking"} />
+            {Controls()}
+          </>
+        )}
+      </div>
+    );
+  } else if (stage === "done") {
+    body = (
+      <div className="flex w-full flex-col items-center gap-6 text-center">
+        <TeachbackBanner session={session} />
+        <div className="grid size-28 place-items-center rounded-full bg-emerald-100 text-emerald-700">
+          <CheckIcon className="size-16" />
+        </div>
+        <p lang={lang} className="text-4xl font-bold">
+          {S.thankYou[lang]}
+        </p>
+        {lang !== "en" && <p className="text-lg text-muted">{S.thankYou.en}</p>}
+        <BigButton tone="neutral" onClick={restart}>
+          <Bi text={S.newPatient} lang={lang} />
+        </BigButton>
+      </div>
+    );
+  } else {
+    body = (
+      <div className="flex w-full flex-col items-center gap-6">
+        <StepDots stage={stage ?? "consent"} />
+        <PromptCard session={session} onReplay={() => void voice.say(session.prompt.text_native)} speaking={voice.state === "speaking"} />
+        {stage === "readback" && <ReadbackCard session={session} />}
+        {Controls()}
+      </div>
+    );
+  }
+
+  function Controls() {
+    if (!session) return null;
+    const s = session;
+    const L = s.language;
+    const expects = s.prompt.expects;
+    const busy = voice.state === "processing";
+    if (demoRunning) {
+      return (
+        <div className="w-full max-w-2xl rounded-3xl border-2 border-dashed border-brand-600 bg-white px-6 py-5 text-center">
+          <p className="text-base font-semibold text-brand-700">{S.sampleSays.en} · {demo}</p>
+          <p lang={L} className="mt-1 min-h-10 text-3xl font-semibold">
+            {demoLine || voice.caption}
+          </p>
+        </div>
+      );
+    }
+    const hold = (
+      <HoldToTalk
+        lang={L}
+        state={voice.state}
+        level={voice.level}
+        caption={voice.caption}
+        notice={voice.notice}
+        compact={expects === "yes_no" || expects === "choice"}
+        micDisabled={noMic}
+        typeOpen={noMic}
+        onStart={() => void listenAndSubmit(false)}
+        onStop={voice.stop}
+        onType={(t) => void submit(t, "typed")}
+      />
+    );
+    return (
+      <>
+        {expects === "yes_no" && (
+          <YesNoButtons
+            lang={L}
+            variant={s.stage === "readback" ? "confirm" : "yesno"}
+            disabled={busy}
+            onYes={() => void submit(YES[L], "typed")}
+            onNo={() => void submit(NO[L], "typed")}
+          />
+        )}
+        {expects === "choice" && s.prompt.choices && (
+          <ChoiceButtons choices={s.prompt.choices} disabled={busy} onPick={(c) => void submit(c, "typed")} />
+        )}
+        {hold}
+      </>
+    );
+  }
+
+  return (
+    <div className="flex min-h-dvh flex-col bg-white">
+      <KioskStyles />
+      <header className="border-b-2 border-line bg-white">
+        <div className="mx-auto flex max-w-3xl items-center gap-3 px-4 py-3">
+          <Link to="/" className="flex items-center gap-2 text-xl font-bold text-brand-700 no-underline">
+            <img src="/favicon.svg" alt="" className="size-8" />
+            OPD Setu
+          </Link>
+          <span className="flex-1" />
+          {session && (
+            <>
+              <span lang={lang} className="rounded-full bg-brand-100 px-3 py-1 text-lg font-semibold text-brand-800">
+                {LANGUAGES[lang].label}
+              </span>
+              <button type="button" onClick={restart} className="rounded-xl border-2 border-line px-3 py-1.5 text-base font-medium">
+                {demo ? S.stopDemo.en : S.startOver.en}
+              </button>
+            </>
+          )}
+        </div>
+      </header>
+      <main className="mx-auto flex w-full max-w-3xl flex-1 flex-col items-center gap-6 px-4 py-6 sm:py-8">{body}</main>
+      <footer className="border-t-2 border-line bg-surface">
+        <div className="mx-auto max-w-3xl px-4 py-3">
+          <p className="text-center text-sm text-muted">{SAFETY_COPY}</p>
+          <details className="mt-2" onToggle={(e) => setTraceOpen((e.currentTarget as HTMLDetailsElement).open)}>
+            <summary className="flex cursor-pointer items-center gap-2 text-base font-semibold text-brand-800">
+              <TraceIcon className="size-5" /> How the agents decided
+              <ChevronIcon className="size-4" />
+            </summary>
+            {traceOpen && (
+              <div className="mt-3">
+                <TracePanel sessionId={session?.id ?? "none"} maxHeight="22rem" key={`${session?.id}-${turn}`} />
+              </div>
+            )}
+          </details>
+        </div>
+      </footer>
+    </div>
+  );
+}
+
+function StartScreen({
+  voice,
+  error,
+  noMic,
+  paati,
+  others,
+  onLang,
+  onSample,
+  onSay,
+  sttBrowser,
+}: {
+  voice: ReturnType<typeof useVoice>;
+  error: string | null;
+  noMic: boolean;
+  paati?: Sample;
+  others: Sample[];
+  onLang: (l: Language) => void;
+  onSample: (s: Sample) => void;
+  onSay: () => void;
+  sttBrowser: boolean;
+}) {
+  const tiles: Language[] = ["ta", "hi", "en"];
+  return (
+    <div className="flex w-full flex-col items-center gap-6">
+      <div className="text-center">
+        <p className="text-4xl font-bold text-brand-800">வணக்கம் · नमस्ते · Welcome</p>
+        <p className="mt-2 text-xl text-muted">
+          <span lang="ta">உங்கள் மொழியைத் தேர்ந்தெடுக்கவும்</span> · <span lang="hi">अपनी भाषा चुनें</span> · Choose your language
+        </p>
+      </div>
+      <div className="grid w-full gap-4 sm:grid-cols-3">
+        {tiles.map((l) => (
+          <button
+            key={l}
+            type="button"
+            onClick={() => onLang(l)}
+            className="kiosk-rise flex min-h-40 flex-col items-center justify-center gap-1 rounded-[2rem] border-4 border-brand-700 bg-brand-50 p-5 shadow-md transition hover:bg-brand-100 active:scale-95"
+          >
+            <span lang={l} className="text-5xl font-black text-brand-800">
+              {LANGUAGES[l].label}
+            </span>
+            <span className="text-xl text-muted">{LANGUAGES[l].english}</span>
+          </button>
+        ))}
+      </div>
+      {!noMic && (
+        <button
+          type="button"
+          onClick={onSay}
+          disabled={voice.state === "listening"}
+          className="inline-flex items-center gap-3 rounded-full border-2 border-brand-600 bg-white px-6 py-3 text-xl font-semibold text-brand-700"
+        >
+          <MicIcon className={`size-7 ${voice.state === "listening" ? "animate-pulse text-amber-600" : ""}`} />
+          {voice.state === "listening" ? "Listening… தமிழ் / हिन्दी / English" : "Or say your language"}
+        </button>
+      )}
+      {voice.caption && <p className="text-xl text-muted">{voice.caption}</p>}
+      {voice.notice && <div role="alert" className="w-full rounded-2xl border-2 border-amber-500 bg-amber-50 px-5 py-3 text-lg text-amber-900">{voice.notice}</div>}
+      {error && <p role="alert" className="w-full rounded-2xl border-2 border-red-700 bg-red-50 px-5 py-3 text-lg text-red-800">{error}</p>}
+      {noMic && (
+        <p className="rounded-2xl bg-amber-50 px-5 py-3 text-center text-lg text-amber-900">
+          This browser cannot listen. You can type your answers, or try a demo patient below. Chrome on http://localhost gives the full voice experience.
+        </p>
+      )}
+      {sttBrowser && !noMic && <p className="text-center text-sm text-muted">Voice runs in your browser (Chrome, needs internet). No API keys needed.</p>}
+
+      <section className="w-full rounded-3xl border-2 border-dashed border-line bg-surface p-5">
+        <h2 className="mb-1 text-lg font-bold text-muted">Demo without a microphone</h2>
+        <p className="mb-3 text-base text-muted">A scripted patient speaks every answer by itself, and the whole flow runs.</p>
+        <div className="flex flex-wrap gap-3">
+          {paati && (
+            <button type="button" onClick={() => onSample(paati)} className="inline-flex items-center gap-2 rounded-2xl bg-brand-700 px-6 py-4 text-xl font-bold text-white shadow">
+              <PlayIcon className="size-6" /> Try Paati's visit
+            </button>
+          )}
+          {others.map((s) => (
+            <button key={s.id} type="button" onClick={() => onSample(s)} className="inline-flex items-center gap-2 rounded-2xl border-2 border-brand-600 bg-white px-5 py-4 text-lg font-semibold text-brand-800">
+              <PlayIcon className="size-5" /> {s.label}
+            </button>
+          ))}
+        </div>
+      </section>
+    </div>
   );
 }

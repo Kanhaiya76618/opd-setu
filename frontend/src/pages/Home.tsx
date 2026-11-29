@@ -49,19 +49,39 @@ const ROLES: Role[] = [
   },
 ];
 
+const STEPS: [string, string][] = [
+  ["Speak", "Patient describes the problem in Tamil, Hindi or English."],
+  ["Understood", "Read back and confirmed. Red flags go straight to Counter 1."],
+  ["Routed", "Right department, token and room, announced in the hall."],
+  ["Treated", "Doctor sees an English summary with the patient's own recordings."],
+  ["Understood", "Instructions in the patient's language, checked by teach-back."],
+];
+
 export default function Home() {
   return (
     <div className="flex min-h-dvh flex-col">
       <main className="mx-auto w-full max-w-6xl flex-1 px-4 py-8 sm:px-6">
-        <header className="mb-6 flex flex-wrap items-center gap-4">
-          <img src="/favicon.svg" alt="" className="size-14" />
-          <div>
-            <h1 className="text-4xl font-bold text-brand-700">OPD Setu</h1>
-            <p className="text-xl">Speak in your language. Reach the right doctor.</p>
-            <p className="text-lg text-muted">
-              <span lang="ta">உங்கள் மொழியில் பேசுங்கள்.</span> ·{" "}
-              <span lang="hi">अपनी भाषा में बोलिए।</span>
-            </p>
+        <header className="mb-8 rounded-3xl bg-gradient-to-br from-brand-50 via-white to-sky-50 p-6 ring-1 ring-brand-100 sm:p-10">
+          <div className="flex flex-wrap items-center gap-5">
+            <img src="/favicon.svg" alt="" className="size-16" />
+            <div className="min-w-0 flex-1">
+              <h1 className="text-5xl font-extrabold tracking-tight text-brand-700">OPD Setu</h1>
+              <p className="mt-1 text-2xl font-medium">Speak in your language. Reach the right doctor. Understand their advice.</p>
+              <p className="text-lg text-muted">
+                <span lang="ta">உங்கள் மொழியில் பேசுங்கள்.</span> · <span lang="hi">अपनी भाषा में बोलिए।</span>
+              </p>
+            </div>
+          </div>
+          <p className="mt-4 max-w-3xl text-lg text-slate-700">
+            A voice-first bridge between government hospital OPDs and patients who speak Tamil or Hindi: routing before the
+            consultation, an evidence-backed summary during it, and teach-back after it. Agents listen and propose. Rules decide.
+            The doctor approves.
+          </p>
+          <div className="mt-5 flex flex-wrap gap-3">
+            <Link to="/kiosk?sample=paati" className="inline-flex items-center gap-2 rounded-xl bg-brand-600 px-6 py-3 text-lg font-bold text-white no-underline shadow hover:bg-brand-700">
+              <MicIcon className="size-6" /> Try Paati’s visit
+            </Link>
+            <span className="self-center text-base text-muted">Scripted Tamil patient, age 72. No microphone needed.</span>
           </div>
         </header>
 
@@ -86,6 +106,19 @@ export default function Home() {
             ))}
           </ul>
         </nav>
+
+        <section aria-label="How it works" className="mt-10">
+          <h2 className="mb-3 text-2xl font-bold">How it works</h2>
+          <ol className="grid gap-3 sm:grid-cols-5">
+            {STEPS.map(([title, text], i) => (
+              <li key={title} className="relative rounded-2xl border-2 border-line bg-white p-4">
+                <span className="flex size-8 items-center justify-center rounded-full bg-brand-600 font-bold text-white">{i + 1}</span>
+                <p className="mt-2 text-xl font-bold">{title}</p>
+                <p className="text-base text-muted">{text}</p>
+              </li>
+            ))}
+          </ol>
+        </section>
       </main>
 
       <footer className="border-t-2 border-line bg-surface">

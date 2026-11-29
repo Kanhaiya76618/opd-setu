@@ -144,6 +144,12 @@ Grievance { id, session_id?, category, fields: {k: v}, missing_fields: string[],
 TraceEvent { ts, session_id?, agent, action, input_summary, output_summary, provider, decided_by, latency_ms }
 ```
 
+**Contract additions (29 Nov, already used by the staff UI):**
+- Evidence clips: the backend fills `Intake.extra.clips = {field: clip_id}` (fields: `complaint`, `duration`, `severity`, `medicines`, `allergies`) and `Intake.extra.clip_ids = [clip_id | null, ...]` aligned index-for-index with `Intake.transcript_native`. Uploaded clips (`POST /api/sessions/{id}/audio`, `turn` = index into `transcript_native`) are attached to the turn and to every field extracted from that turn.
+- `token.called` WS payload = `QueueItem` plus `announcements: {"ta": str, "hi": str, "en": str}` (backend owns the wording, from `clinical/prompts.py`).
+- `redflag.alert` WS payload = `{session_id, language, patient_name, red_flags, ts, card: {what, since, who}}`; `GET /api/alerts` returns recent alerts so the desk survives a reload.
+- Kiosk deep link `/kiosk?sample=paati|toothache_hi|chestpain_ta` auto-runs that sample.
+
 Departments (fixed): general → GM / Room 1, paeds → PD / Room 2, ent → EN / Room 3, dental → DN / Room 4, eye → EY / Room 5, derm → DR / Room 6, ortho → OR / Room 7, obg → OG / Room 8. Emergency → Counter 1.
 
 ## 7. Agent interfaces (backend/app/agents)
