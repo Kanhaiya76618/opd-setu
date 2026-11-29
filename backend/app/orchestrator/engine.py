@@ -69,6 +69,7 @@ from ..models import (
     UtteranceSource,
     utc_now_iso,
 )
+from ..privacy import scrub
 from ..providers import rules
 from ..providers.registry import ProviderRegistry, get_registry
 from .trace import AgentContext, Stopwatch
@@ -575,7 +576,7 @@ async def handle_utterance(
     registry: ProviderRegistry | None = None,
 ) -> TurnResult:
     """`POST /api/sessions/{id}/utterance`: advance the stage machine by one patient turn."""
-    text = " ".join((text or "").split())
+    text = scrub(" ".join((text or "").split()))
     if not text:
         raise ApiError(400, "empty_utterance", "Say or type something first.")
     if len(text) > 2000:
@@ -595,6 +596,7 @@ async def run_turn(
 ) -> None:
     """One patient turn on an in-memory session (live or dry run)."""
     sw = Stopwatch()
+    text = scrub(text)  # Aadhaar numbers and OTPs never reach the transcript, summary or trace.
     extra = _extra(s)
     stage_before = s.stage
     current = extra.get("current_question") if s.stage == "followups" else None

@@ -29,6 +29,7 @@ from .. import db
 from ..clinical.departments import DEPARTMENTS
 from ..models import EligibilityResult, Grievance, Language, Session, utc_now_iso
 from ..orchestrator.trace import AgentContext, Stopwatch
+from ..privacy import scrub
 from ..providers import rules
 from ..providers.base import LANGUAGE_NAMES
 
@@ -331,8 +332,6 @@ _TODAY = ("today", "this morning", "inniki", "indru", "இன்று", "இன
 _YESTERDAY = ("yesterday", "nethu", "netru", "நேற்று", "நேத்து", "kal", "कल")
 _DATE_RE = re.compile(r"\b(\d{1,2}[/-]\d{1,2}(?:[/-]\d{2,4})?|\d{1,2}\s*(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*)\b", re.IGNORECASE)
 _PHONE_RE = re.compile(r"(?<!\d)(?:\+?91[\s-]?)?([6-9]\d{4}[\s-]?\d{5})(?!\d)")
-_AADHAAR_RE = re.compile(r"(?<!\d)\d{4}[\s-]?\d{4}[\s-]?\d{4}(?!\d)")
-_OTP_RE = re.compile(r"\b(otp|ஓடிபி|ओटीपी)\b[^0-9]{0,12}\d{4,8}", re.IGNORECASE)
 _LABEL_RE = re.compile(r"^\s*(hospital|department|when|what happened|what you want|name|contact)\s*:\s*(.+)$", re.IGNORECASE)
 
 PLACEHOLDER = {"en": "(still needed)", "ta": "(இன்னும் தேவை)", "hi": "(अभी चाहिए)"}
@@ -357,12 +356,6 @@ def follow_up_question(missing: list[str], lang: Language) -> tuple[str, str] | 
         if field in missing:
             return FOLLOW_UP[field][lang], FOLLOW_UP[field]["en"]
     return None
-
-
-def scrub(text: str) -> str:
-    """Never store Aadhaar numbers or OTPs."""
-    text = _OTP_RE.sub("[OTP removed]", text)
-    return _AADHAAR_RE.sub("[ID number removed]", text)
 
 
 def _contains(low: str, words: tuple[str, ...]) -> int:
