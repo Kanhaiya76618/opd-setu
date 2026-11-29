@@ -25,6 +25,7 @@ from . import db
 from .api import civic, consult, queue, sessions, speech, status, ws
 from .config import Settings, get_settings
 from .errors import ApiError, KeyNotSet
+from .providers.base import ProviderError
 from .providers.registry import ProviderRegistry, get_registry
 
 log = logging.getLogger("uvicorn.error")
@@ -70,6 +71,10 @@ def _install_error_handlers(app: FastAPI) -> None:
     @app.exception_handler(KeyNotSet)
     async def _key_not_set(_: Request, exc: KeyNotSet) -> JSONResponse:
         return _error(503, "key_not_set", exc.message, service=exc.service)
+
+    @app.exception_handler(ProviderError)
+    async def _provider_error(_: Request, exc: ProviderError) -> JSONResponse:
+        return _error(502, "provider_error", str(exc), service=exc.provider)
 
     @app.exception_handler(NotImplementedError)
     async def _not_implemented(_: Request, exc: NotImplementedError) -> JSONResponse:
@@ -126,8 +131,15 @@ def create_app(
         log.info("Providers: %s", registry.describe())
         if not any(registry.keys.values()):
             log.info("Running without API keys: browser speech + rules (keys are optional)")
+        warmup = None
+        if registry.piper_voices and not registry.keys["sarvam"]:
+            from .providers.piper import warm_up
+
+            warmup = warm_up(registry.piper_voices)
         log.info("Open http://localhost:8000 in Chrome")
         yield
+        if warmup is not None:
+            warmup.join(timeout=60)
         db.close_db()
 
     app = FastAPI(

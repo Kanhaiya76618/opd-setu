@@ -1,44 +1,120 @@
-"""Kiosk sessions, demo samples and the agent trace (ARCHITECTURE section 5).
+"""Kiosk sessions, evidence clips, demo samples, alerts and the agent trace (ARCHITECTURE s.5).
 
-    POST /api/sessions                     CreateSessionRequest -> Session          (stub, 501)
-    GET  /api/sessions/{id}                -> Session                               (stub, 501)
-    POST /api/sessions/{id}/utterance      UtteranceRequest -> TurnResult           (stub, 501)
-    GET  /api/samples                      -> Sample[]                              (stub, 501)
-    GET  /api/trace?session_id=            -> TraceEvent[]                          (implemented)
-
-Implementations should delegate to `orchestrator.engine` (create_session, handle_utterance)
-and `db.get_session`.
+    POST /api/sessions                     CreateSessionRequest -> Session
+    GET  /api/sessions/{id}                -> Session
+    POST /api/sessions/{id}/utterance      UtteranceRequest -> TurnResult
+    POST /api/sessions/{id}/audio          multipart file + turn -> {"clip_id"}  (after consent)
+    GET  /api/clips/{clip_id}              -> audio bytes
+    GET  /api/samples                      -> Sample[]
+    GET  /api/alerts                       -> recent redflag.alert payloads, newest first
+    GET  /api/trace?session_id=            -> TraceEvent[]
 """
 
 from __future__ import annotations
 
-from fastapi import APIRouter
+import re
+import uuid
+from typing import Annotated, Any
 
-from .. import db
-from ..errors import not_implemented
-from ..models import CreateSessionRequest, Sample, Session, TraceEvent, TurnResult, UtteranceRequest
+from fastapi import APIRouter, File, Form, Request, UploadFile
+from fastapi.responses import FileResponse
+
+from .. import db, samples
+from ..errors import ApiError
+from ..models import (
+    CreateSessionRequest,
+    Sample,
+    Session,
+    TraceEvent,
+    TurnResult,
+    UtteranceRequest,
+)
+from ..orchestrator import engine
 
 router = APIRouter(prefix="/api", tags=["sessions"])
 
+MAX_CLIP_BYTES = 10 * 1024 * 1024
+CLIP_TYPES = {"webm": "audio/webm", "ogg": "audio/ogg", "wav": "audio/wav", "mp4": "audio/mp4",
+              "m4a": "audio/mp4", "mpeg": "audio/mpeg", "mp3": "audio/mpeg"}
+_CLIP_ID_RE = re.compile(r"^[A-Za-z0-9_-]{1,80}$")
+
+
+def _clips_dir():
+    path = db.data_dir() / "clips"
+    path.mkdir(parents=True, exist_ok=True)
+    return path
+
 
 @router.post("/sessions", response_model=Session)
-async def create_session(body: CreateSessionRequest) -> Session:
-    raise not_implemented("POST /api/sessions")
+async def create_session(request: Request, body: CreateSessionRequest) -> Session:
+    return await engine.create_session(body.language, body.channel, registry=request.app.state.registry)
 
 
 @router.get("/sessions/{session_id}", response_model=Session)
 async def get_session(session_id: str) -> Session:
-    raise not_implemented("GET /api/sessions/{id}")
+    return engine.get_session_or_404(session_id)
 
 
 @router.post("/sessions/{session_id}/utterance", response_model=TurnResult)
-async def post_utterance(session_id: str, body: UtteranceRequest) -> TurnResult:
-    raise not_implemented("POST /api/sessions/{id}/utterance")
+async def post_utterance(request: Request, session_id: str, body: UtteranceRequest) -> TurnResult:
+    return await engine.handle_utterance(
+        session_id, body.text, body.source, registry=request.app.state.registry
+    )
+
+
+def _extension(file: UploadFile) -> str:
+    ctype = (file.content_type or "").split(";")[0].strip().lower()
+    for ext, mime in CLIP_TYPES.items():
+        if ctype == mime or ctype == f"audio/{ext}" or ctype == f"video/{ext}":
+            return ext
+    name = (file.filename or "").rsplit(".", 1)[-1].lower()
+    if name in CLIP_TYPES:
+        return name
+    raise ApiError(415, "unsupported_media_type", "Upload webm, ogg, wav or mp4 audio.")
+
+
+@router.post("/sessions/{session_id}/audio")
+async def upload_audio(
+    session_id: str,
+    file: Annotated[UploadFile, File()],
+    turn: Annotated[int, Form()],
+) -> dict[str, str]:
+    """The patient's own words as evidence; only after spoken consent (or in an emergency)."""
+    session = engine.get_session_or_404(session_id)
+    if not session.intake.extra.get("consent") and session.stage != "emergency":
+        raise ApiError(409, "consent_required", "Audio is kept only after the patient consents.")
+    ext = _extension(file)
+    data = await file.read(MAX_CLIP_BYTES + 1)
+    if len(data) > MAX_CLIP_BYTES:
+        raise ApiError(413, "payload_too_large", "Clip is larger than 10 MB.")
+    if not data:
+        raise ApiError(400, "empty_file", "The audio file is empty.")
+    clip_id = f"{session_id}-{turn}-{uuid.uuid4().hex[:6]}"
+    (_clips_dir() / f"{clip_id}.{ext}").write_bytes(data)
+    engine.attach_clip(session_id, turn, clip_id)
+    return {"clip_id": clip_id}
+
+
+@router.get("/clips/{clip_id}")
+async def get_clip(clip_id: str) -> FileResponse:
+    if not _CLIP_ID_RE.match(clip_id):
+        raise ApiError(404, "not_found", "No such clip")
+    for path in _clips_dir().glob(f"{clip_id}.*"):
+        ext = path.suffix.lstrip(".")
+        return FileResponse(path, media_type=CLIP_TYPES.get(ext, "application/octet-stream"),
+                            headers={"Cache-Control": "private, max-age=3600"})
+    raise ApiError(404, "not_found", "No such clip")
 
 
 @router.get("/samples", response_model=list[Sample])
-async def list_samples() -> list[Sample]:
-    raise not_implemented("GET /api/samples")
+async def list_samples(request: Request) -> list[Sample]:
+    return await samples.list_samples(request.app.state.registry)
+
+
+@router.get("/alerts")
+async def list_alerts(limit: int = 50) -> list[dict[str, Any]]:
+    """Recent red-flag alerts (newest first) so the desk survives a reload."""
+    return db.list_alerts(limit=max(1, min(limit, 200)))
 
 
 @router.get("/trace", response_model=list[TraceEvent])

@@ -77,6 +77,9 @@ class AgentContext:
     session: Session | None = None
     providers: ProviderRegistry = field(default_factory=get_registry)
     events: list[TraceEvent] = field(default_factory=list)
+    # False = dry run (sample rehearsal): events are kept in `events` only, never stored
+    # in SQLite or broadcast.
+    record: bool = True
 
     @property
     def session_id(self) -> str | None:
@@ -92,16 +95,28 @@ class AgentContext:
         decided_by: str = "rules",
         latency_ms: float = 0.0,
     ) -> TraceEvent:
-        event = trace(
-            agent,
-            action,
-            input_summary,
-            output_summary,
-            provider,
-            decided_by,
-            latency_ms,
-            session_id=self.session_id,
-        )
+        if self.record:
+            event = trace(
+                agent,
+                action,
+                input_summary,
+                output_summary,
+                provider,
+                decided_by,
+                latency_ms,
+                session_id=self.session_id,
+            )
+        else:
+            event = TraceEvent(
+                session_id=self.session_id,
+                agent=agent,
+                action=action,
+                input_summary=_clip(input_summary),
+                output_summary=_clip(output_summary),
+                provider=provider,
+                decided_by=decided_by,
+                latency_ms=round(float(latency_ms), 1),
+            )
         self.events.append(event)
         return event
 

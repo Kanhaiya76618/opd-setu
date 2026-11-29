@@ -70,6 +70,7 @@ class ProviderRegistry:
         self.piper_voices: dict[Language, Path] = (
             find_piper_voices(settings.piper_voices_dir) if installed else {}
         )
+        self._cache: dict[str, object] = {}
 
     # ------------------------------------------------------------------ names
 
@@ -119,17 +120,32 @@ class ProviderRegistry:
     # ------------------------------------------------------------------ instances
 
     def _instance(self, name: str) -> object:
+        """One cached instance per provider (Piper keeps its loaded voices)."""
+        if name in self._cache:
+            return self._cache[name]
         from .gemini import GeminiProvider
         from .openai_llm import OpenAIProvider
         from .sarvam import SarvamProvider
 
+        instance: object
         if name == "sarvam":
-            return SarvamProvider(self.settings.sarvam_api_key)
-        if name == "gemini":
-            return GeminiProvider(self.settings.gemini_api_key)
-        if name == "openai":
-            return OpenAIProvider(self.settings.openai_api_key)
-        raise ValueError(f"unknown provider {name!r}")
+            instance = SarvamProvider(self.settings.sarvam_api_key)
+        elif name == "gemini":
+            instance = GeminiProvider(self.settings.gemini_api_key)
+        elif name == "openai":
+            instance = OpenAIProvider(self.settings.openai_api_key)
+        elif name == "piper":
+            from .piper import PiperProvider
+
+            instance = PiperProvider(self.piper_voices)
+        else:
+            raise ValueError(f"unknown provider {name!r}")
+        self._cache[name] = instance
+        return instance
+
+    def provider(self, name: str) -> object:
+        """A configured provider by name (callers check `keys` first)."""
+        return self._instance(name)
 
     def llm(self) -> LLMProvider | None:
         name = self.llm_name
@@ -144,13 +160,16 @@ class ProviderRegistry:
 
     def tts(self, language: Language) -> TTSProvider | None:
         name = self.tts_name_for(language)
-        if name == "sarvam":
-            return self._instance("sarvam")  # type: ignore[return-value]
-        if name == "piper":
-            from .piper import PiperProvider
+        return None if name == "browser" else self._instance(name)  # type: ignore[return-value]
 
-            return PiperProvider(self.piper_voices)
-        return None
+    def tts_chain(self, language: Language) -> list[TTSProvider]:
+        """Server voices to try in order: Sarvam (key) then Piper (bundled voice)."""
+        chain: list[TTSProvider] = []
+        if self.keys["sarvam"]:
+            chain.append(self._instance("sarvam"))  # type: ignore[arg-type]
+        if language in self.piper_voices:
+            chain.append(self._instance("piper"))  # type: ignore[arg-type]
+        return chain
 
     # ------------------------------------------------------------------ status
 

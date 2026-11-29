@@ -2,11 +2,13 @@
 
 Tables:
 - sessions   (id, data JSON = Session, created_at, updated_at)
-- queue      (token PK, number, department, room, session_id, patient_name, status,
-              summary_en, needs_review, created_at)
+- queue      ((day, token) PK, number, department, room, session_id, patient_name, status,
+              summary_en, needs_review, created_at). Token numbers restart every day (IST):
+              DN-001, DN-002, ... per department per day.
 - grievances (id, session_id, status, data JSON = Grievance, created_at)
 - trace      (id autoincrement, ts, session_id, agent, action, input_summary, output_summary,
               provider, decided_by, latency_ms)
+- alerts     (id autoincrement, ts, session_id, data JSON = redflag.alert payload)
 
 One process-wide connection guarded by a lock: calls are short and local, so they are
 safe to make from async handlers. `init_db()` is called by the app lifespan (and by tests
@@ -15,13 +17,16 @@ with a temporary directory).
 
 from __future__ import annotations
 
+import json
 import logging
 import sqlite3
 import tempfile
 import threading
 from collections.abc import Iterator
 from contextlib import contextmanager
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
+from typing import Any
 
 from .config import ROOT_DIR
 from .models import Grievance, QueueItem, Session, TraceEvent
@@ -38,7 +43,8 @@ CREATE TABLE IF NOT EXISTS sessions (
     updated_at  TEXT NOT NULL
 );
 CREATE TABLE IF NOT EXISTS queue (
-    token         TEXT PRIMARY KEY,
+    day           TEXT NOT NULL,
+    token         TEXT NOT NULL,
     number        INTEGER NOT NULL,
     department    TEXT NOT NULL,
     room          TEXT NOT NULL,
@@ -47,9 +53,10 @@ CREATE TABLE IF NOT EXISTS queue (
     status        TEXT NOT NULL,
     summary_en    TEXT,
     needs_review  INTEGER NOT NULL DEFAULT 0,
-    created_at    TEXT NOT NULL
+    created_at    TEXT NOT NULL,
+    PRIMARY KEY (day, token)
 );
-CREATE INDEX IF NOT EXISTS idx_queue_department ON queue(department, number);
+CREATE INDEX IF NOT EXISTS idx_queue_department ON queue(day, department, number);
 CREATE TABLE IF NOT EXISTS grievances (
     id          TEXT PRIMARY KEY,
     session_id  TEXT,
@@ -70,7 +77,20 @@ CREATE TABLE IF NOT EXISTS trace (
     latency_ms      REAL NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_trace_session ON trace(session_id, id);
+CREATE TABLE IF NOT EXISTS alerts (
+    id          INTEGER PRIMARY KEY AUTOINCREMENT,
+    ts          TEXT NOT NULL,
+    session_id  TEXT,
+    data        TEXT NOT NULL
+);
 """
+
+IST = timezone(timedelta(hours=5, minutes=30))  # hospital clock; India has no DST
+
+
+def today() -> str:
+    """Hospital date (IST) as YYYY-MM-DD: token numbers restart each day."""
+    return datetime.now(IST).date().isoformat()
 
 _lock = threading.RLock()
 _conn: sqlite3.Connection | None = None
@@ -116,13 +136,30 @@ def init_db(data_dir: Path | None = None) -> Path:
         conn.row_factory = sqlite3.Row
         conn.execute("PRAGMA journal_mode=WAL")
         conn.execute("PRAGMA foreign_keys=ON")
+        _migrate(conn)
         conn.executescript(_SCHEMA)
         _conn, _db_path = conn, path
     return path
 
 
+def _migrate(conn: sqlite3.Connection) -> None:
+    """Scaffold databases had a queue keyed by token only; tokens now restart daily."""
+    cols = [r[1] for r in conn.execute("PRAGMA table_info(queue)").fetchall()]
+    if cols and "day" not in cols:
+        log.warning("Upgrading the queue table to per-day tokens (old queue rows dropped)")
+        conn.execute("DROP TABLE queue")
+
+
 def db_path() -> Path | None:
     return _db_path
+
+
+def data_dir() -> Path:
+    """The directory actually used for the database (and evidence clips)."""
+    if _db_path is None:
+        init_db()
+    assert _db_path is not None
+    return _db_path.parent
 
 
 def close_db() -> None:
@@ -173,14 +210,32 @@ def list_sessions(limit: int = 100) -> list[Session]:
 # --------------------------------------------------------------------------- queue
 
 
-def next_token_number(department: str) -> int:
-    """Next sequential number for a department's tokens (DN-001, DN-002, ...)."""
+def next_token_number(department: str, day: str | None = None) -> int:
+    """Next sequential number for a department's tokens today (DN-001, DN-002, ...)."""
     with connection() as conn:
         row = conn.execute(
-            "SELECT COALESCE(MAX(number), 0) + 1 AS n FROM queue WHERE department = ?",
-            (department,),
+            "SELECT COALESCE(MAX(number), 0) + 1 AS n FROM queue WHERE day = ? AND department = ?",
+            (day or today(), department),
         ).fetchone()
     return int(row["n"])
+
+
+def allocate_token(item_for: Any, code: str) -> tuple[str, int]:
+    """Atomically pick today's next number for `item_for.department` and insert the row.
+
+    `item_for` is a QueueItem whose `token` is ignored; returns (token, number).
+    """
+    day = today()
+    with connection() as conn:
+        row = conn.execute(
+            "SELECT COALESCE(MAX(number), 0) + 1 AS n FROM queue WHERE day = ? AND department = ?",
+            (day, item_for.department),
+        ).fetchone()
+        number = int(row["n"])
+        token = f"{code}-{number:03d}"
+        item = item_for.model_copy(update={"token": token})
+        _upsert(conn, item, number, day)
+    return token, number
 
 
 def _queue_item(row: sqlite3.Row) -> QueueItem:
@@ -197,44 +252,71 @@ def _queue_item(row: sqlite3.Row) -> QueueItem:
     )
 
 
-def upsert_queue_item(item: QueueItem, number: int | None = None) -> QueueItem:
-    """Insert or update a queue row. `number` defaults to the digits in the token."""
+def _upsert(conn: sqlite3.Connection, item: QueueItem, number: int, day: str) -> None:
+    conn.execute(
+        "INSERT INTO queue (day, token, number, department, room, session_id, patient_name,"
+        " status, summary_en, needs_review, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
+        " ON CONFLICT(day, token) DO UPDATE SET department = excluded.department,"
+        " room = excluded.room, session_id = excluded.session_id,"
+        " patient_name = excluded.patient_name, status = excluded.status,"
+        " summary_en = excluded.summary_en, needs_review = excluded.needs_review",
+        (
+            day,
+            item.token,
+            number,
+            item.department,
+            item.room,
+            item.session_id,
+            item.patient_name,
+            item.status,
+            item.summary_en,
+            int(item.needs_review),
+            item.created_at,
+        ),
+    )
+
+
+def upsert_queue_item(
+    item: QueueItem, number: int | None = None, day: str | None = None
+) -> QueueItem:
+    """Insert or update a queue row (today's by default). `number` defaults to the token digits."""
     if number is None:
         digits = "".join(ch for ch in item.token if ch.isdigit())
         number = int(digits) if digits else 0
     with connection() as conn:
-        conn.execute(
-            "INSERT INTO queue (token, number, department, room, session_id, patient_name, status,"
-            " summary_en, needs_review, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
-            " ON CONFLICT(token) DO UPDATE SET department = excluded.department,"
-            " room = excluded.room, session_id = excluded.session_id,"
-            " patient_name = excluded.patient_name, status = excluded.status,"
-            " summary_en = excluded.summary_en, needs_review = excluded.needs_review",
-            (
-                item.token,
-                number,
-                item.department,
-                item.room,
-                item.session_id,
-                item.patient_name,
-                item.status,
-                item.summary_en,
-                int(item.needs_review),
-                item.created_at,
-            ),
-        )
+        if day is None:
+            row = conn.execute(
+                "SELECT day FROM queue WHERE token = ? AND session_id = ? ORDER BY day DESC LIMIT 1",
+                (item.token, item.session_id),
+            ).fetchone()
+            day = row["day"] if row else today()
+        _upsert(conn, item, number, day)
     return item
 
 
 def get_queue_item(token: str) -> QueueItem | None:
+    """Today's item for `token` (else the most recent day's)."""
     with connection() as conn:
-        row = conn.execute("SELECT * FROM queue WHERE token = ?", (token,)).fetchone()
+        row = conn.execute(
+            "SELECT * FROM queue WHERE token = ? ORDER BY day DESC LIMIT 1", (token,)
+        ).fetchone()
     return _queue_item(row) if row else None
 
 
-def list_queue(department: str | None = None, include_done: bool = True) -> list[QueueItem]:
-    sql = "SELECT * FROM queue WHERE 1 = 1"
-    params: list[object] = []
+def get_queue_item_for_session(session_id: str) -> QueueItem | None:
+    with connection() as conn:
+        row = conn.execute(
+            "SELECT * FROM queue WHERE session_id = ? ORDER BY day DESC LIMIT 1", (session_id,)
+        ).fetchone()
+    return _queue_item(row) if row else None
+
+
+def list_queue(
+    department: str | None = None, include_done: bool = True, day: str | None = None
+) -> list[QueueItem]:
+    """Today's queue (or `day`'s), oldest first."""
+    sql = "SELECT * FROM queue WHERE day = ?"
+    params: list[object] = [day or today()]
     if department:
         sql += " AND department = ?"
         params.append(department)
@@ -270,6 +352,16 @@ def get_grievance(grievance_id: str) -> Grievance | None:
     with connection() as conn:
         row = conn.execute("SELECT data FROM grievances WHERE id = ?", (grievance_id,)).fetchone()
     return Grievance.model_validate_json(row["data"]) if row else None
+
+
+def next_grievance_number(prefix: str) -> int:
+    """Next sequence number for ids like `<prefix>000123` (prefix e.g. "OPD-GRV-2026-")."""
+    with connection() as conn:
+        rows = conn.execute(
+            "SELECT id FROM grievances WHERE id LIKE ?", (prefix + "%",)
+        ).fetchall()
+    numbers = [int(r["id"][len(prefix) :]) for r in rows if r["id"][len(prefix) :].isdigit()]
+    return max(numbers, default=0) + 1
 
 
 def list_grievances(limit: int = 200) -> list[Grievance]:
@@ -327,3 +419,23 @@ def list_trace(session_id: str | None = None, limit: int = 500) -> list[TraceEve
         )
         for r in reversed(rows)
     ]
+
+
+# --------------------------------------------------------------------------- alerts
+
+
+def add_alert(payload: dict[str, Any]) -> dict[str, Any]:
+    """Store a `redflag.alert` payload so the desk can reload recent alerts."""
+    with connection() as conn:
+        conn.execute(
+            "INSERT INTO alerts (ts, session_id, data) VALUES (?, ?, ?)",
+            (payload.get("ts", ""), payload.get("session_id"), json.dumps(payload, ensure_ascii=False)),
+        )
+    return payload
+
+
+def list_alerts(limit: int = 50) -> list[dict[str, Any]]:
+    """Recent red-flag alerts, newest first."""
+    with connection() as conn:
+        rows = conn.execute("SELECT data FROM alerts ORDER BY id DESC LIMIT ?", (limit,)).fetchall()
+    return [json.loads(r["data"]) for r in rows]
