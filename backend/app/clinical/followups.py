@@ -23,5 +23,16 @@ class FollowUpSpec:
     departments: tuple[DepartmentId, ...] = ()  # empty = asked for everyone
 
 
-CORE_FOLLOWUPS: list[FollowUpSpec] = []
-SPECIALTY_FOLLOWUPS: list[FollowUpSpec] = []
+CORE_FOLLOWUPS = [
+    FollowUpSpec("duration", "duration_days", "speech"), FollowUpSpec("severity", "severity_1to5", "speech"),
+    FollowUpSpec("medicines", "medicines", "speech"), FollowUpSpec("allergies", "allergies", "speech"),
+]
+SPECIALTY_FOLLOWUPS = [
+    FollowUpSpec("dental_swelling", "extra.dental_swelling", "yes_no", ("dental",)),
+    FollowUpSpec("skin_spreading", "extra.skin_spreading", "yes_no", ("derm",)),
+    FollowUpSpec("ent_discharge", "extra.ent_discharge", "yes_no", ("ent",)),
+    FollowUpSpec("eye_injury", "extra.eye_injury", "yes_no", ("eye",)),
+    FollowUpSpec("ortho_injury", "extra.ortho_injury", "yes_no", ("ortho",)),
+    FollowUpSpec("obg_bleeding", "extra.obg_bleeding", "yes_no", ("obg",)),
+    FollowUpSpec("child_drinking", "extra.child_drinking", "yes_no", ("paeds",)),
+]

@@ -12,7 +12,22 @@ from __future__ import annotations
 
 from ..models import Intake, RedFlag
 from ..orchestrator.trace import AgentContext
+from ..clinical.lexicon import matches
+from ..clinical.redflags_data import RED_FLAG_RULES
 
 
 async def check(ctx: AgentContext, text: str, intake: Intake) -> list[RedFlag]:
-    raise NotImplementedError("redflags.check (ARCHITECTURE section 7)")
+    sw = ctx.stopwatch()
+    found: list[RedFlag] = []
+    for rule in RED_FLAG_RULES:
+        if "pregnant" in rule.requires and not intake.pregnant:
+            continue
+        if "child" in rule.requires and intake.age_group != "child":
+            continue
+        phrase = next((p for forms in rule.patterns.values() for p in forms if matches(text, p)), None)
+        if phrase:
+            found.append(RedFlag(code=rule.code, label_en=rule.label_en,
+                                 label_native=rule.labels_native.get(getattr(ctx.session, "language", "en"), rule.label_en),
+                                 matched=phrase))
+    ctx.trace("RedFlagGate", "check", text[:120], ", ".join(x.code for x in found) or "none", "rules", "rules", sw.ms)
+    return found

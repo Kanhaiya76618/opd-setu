@@ -37,6 +37,7 @@ DEPARTMENTS: dict[DepartmentId, Department] = {
 }
 
 EMERGENCY_COUNTER = "Counter 1"
+PAEDS_AGE_CUTOFF = 12
 
 
 def format_token(department: DepartmentId, number: int) -> str:
