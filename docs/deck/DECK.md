@@ -174,6 +174,8 @@ Notes: Say plainly that these are planned, not done.
 
 **Section: Launch plan.**
 
+**How we reach our first users:** patients need no app or download. They meet OPD Setu at the hospital token desk, where they already queue, and staff can guide them through their first visit. We reach the hospital through its superintendent and the state health department (Tamil Nadu NHM), starting with a medical college OPD that teaches and audits. Growth comes from one hospital proving completion and safety numbers, then the state rolling it out to other district OPDs.
+
 1. **Pilot (months 0-3):** one government-hospital OPD in Madurai or Chennai, General Medicine and ENT, a supervised kiosk lane at the token desk. Staff see every summary. Measure completion rate, corrections, red flags escalated, teach-back pass rate.
 2. **Expand (months 3-9):** add Hindi for migrant clinics in Chennai; a WhatsApp voice-note channel for pre-registration; native-language clinical review for all 8 OPDs.
 3. **Integrate (months 6-12):** tie tokens to ABHA Scan & Share and the hospital HMIS where the hospital approves; real scheme and grievance connectors.
