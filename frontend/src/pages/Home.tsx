@@ -1,13 +1,16 @@
-import type { ComponentType, ReactNode, SVGProps } from "react";
-import { motion } from "motion/react";
+import { useState, type ComponentType, type KeyboardEvent, type ReactNode, type SVGProps } from "react";
+import { AnimatePresence, motion } from "motion/react";
 import { Link } from "react-router-dom";
 import { BoardIcon, DeskIcon, MicIcon, StethoscopeIcon } from "../components/Icons";
-import { ArrowRightIcon, RulesIcon, ShieldIcon } from "../components/staff/icons";
+import { ArrowRightIcon, CheckIcon, InboxIcon, RulesIcon, ShieldIcon } from "../components/staff/icons";
 import { fadeUp, MotionRoot, SPRING, staggerParent } from "../components/staff/motion";
 import StatusBanner from "../components/StatusBanner";
 import { SAFETY_COPY } from "../lib/api";
 
 type WorkspaceTone = "patient" | "doctor" | "desk" | "board";
+type RoleId = "patient" | "doctor" | "hospital";
+
+type Icon = ComponentType<SVGProps<SVGSVGElement>>;
 
 interface Workspace {
   to: string;
@@ -17,8 +20,92 @@ interface Workspace {
   description: string;
   action: string;
   tone: WorkspaceTone;
-  Icon: ComponentType<SVGProps<SVGSVGElement>>;
+  Icon: Icon;
 }
+
+interface RoleMenuItem {
+  label: string;
+  detail: string;
+  Icon: Icon;
+}
+
+interface RoleConfig {
+  label: string;
+  eyebrow: string;
+  title: string;
+  native?: ReactNode;
+  description: string;
+  primary: { to: string; label: string };
+  secondary: { to: string; label: string };
+  helper?: ReactNode;
+  menuTitle: string;
+  menu: RoleMenuItem[];
+  notice: string;
+  noticeTone: "urgent" | "clinical" | "operations";
+  Icon: Icon;
+}
+
+const ROLE_IDS: RoleId[] = ["patient", "doctor", "hospital"];
+
+const ROLES: Record<RoleId, RoleConfig> = {
+  patient: {
+    label: "Patient",
+    eyebrow: "Patient services",
+    title: "Start your OPD visit in the patient’s language.",
+    native: (
+      <>
+        <span lang="ta">உங்கள் மொழியில் பேசுங்கள்.</span> · <span lang="hi">अपनी भाषा में बोलिए।</span>
+      </>
+    ),
+    description: "Speak or type your concern, complete the safety check, and receive a token for the right OPD.",
+    primary: { to: "/kiosk", label: "Start OPD visit" },
+    secondary: { to: "/my-visits", label: "My visits" },
+    helper: <><span>Testing the flow? </span><Link to="/kiosk?sample=paati" className="font-semibold text-clinical-700 underline underline-offset-2">Run a guided sample visit</Link><span> without using a microphone.</span></>,
+    menuTitle: "Patient menu",
+    menu: [
+      { label: "Language check-in", detail: "Tamil, Hindi, or English—by voice or by typing.", Icon: MicIcon },
+      { label: "Token and room", detail: "Keep your token with you for the department and room call.", Icon: BoardIcon },
+      { label: "Visit instructions", detail: "Review the doctor’s instructions and teach-back after consultation.", Icon: ShieldIcon },
+    ],
+    notice: "Emergency symptoms? Tell the nearest hospital staff member immediately. The kiosk will also stop and direct urgent cases.",
+    noticeTone: "urgent",
+    Icon: MicIcon,
+  },
+  doctor: {
+    label: "Doctor",
+    eyebrow: "Doctor workspace",
+    title: "Review your department queue and approve care plans.",
+    description: "See the patient’s own words, a concise clinical summary, consultation notes, and teach-back status in one working view.",
+    primary: { to: "/doctor", label: "Open doctor console" },
+    secondary: { to: "/doctor/general", label: "General Medicine" },
+    menuTitle: "Doctor menu",
+    menu: [
+      { label: "Department queue", detail: "Choose a department and call the next waiting patient.", Icon: StethoscopeIcon },
+      { label: "Patient summary", detail: "Review the English summary alongside the patient’s own recordings.", Icon: RulesIcon },
+      { label: "Prescription and teach-back", detail: "Approve a draft plan, then confirm that the patient understands it.", Icon: ShieldIcon },
+    ],
+    notice: "Clinical summaries and prescriptions remain drafts until the doctor signs off.",
+    noticeTone: "clinical",
+    Icon: StethoscopeIcon,
+  },
+  hospital: {
+    label: "Hospital",
+    eyebrow: "Hospital operations",
+    title: "Coordinate OPD flow, safety escalation, and waiting-hall calls.",
+    description: "Keep the front desk, nursing team, departments, and public token board aligned through one operational workflow.",
+    primary: { to: "/desk", label: "Open hospital desk" },
+    secondary: { to: "/board", label: "Open waiting-hall board" },
+    menuTitle: "Hospital menu",
+    menu: [
+      { label: "Red-flag alerts", detail: "See and acknowledge urgent cases routed to the emergency counter.", Icon: ShieldIcon },
+      { label: "Reviews and grievances", detail: "Follow cases needing review and patient grievances with reference numbers.", Icon: InboxIcon },
+      { label: "Waiting-hall board", detail: "Show and announce token calls in Tamil, Hindi, and English.", Icon: BoardIcon },
+    ],
+    notice: "The hospital desk preserves the decision trace so staff can see what was proposed and what rules decided.",
+    noticeTone: "operations",
+    Icon: DeskIcon,
+  },
+};
 
 const WORKSPACES: Workspace[] = [
   {
@@ -69,12 +156,6 @@ const WORKSPACES: Workspace[] = [
   },
 ];
 
-const VISIT_STEPS = [
-  ["1", "Tell us your language", "Tamil, Hindi, or English—by voice or by typing."],
-  ["2", "Complete the safety check", "Urgent symptoms are sent to the emergency counter first."],
-  ["3", "Keep your token with you", "Your department and room are shown and announced in the hall."],
-] as const;
-
 const TONE: Record<WorkspaceTone, { card: string; icon: string; eyebrow: string; title: string; copy: string; action: string }> = {
   patient: {
     card: "border-brand-700 bg-brand-700",
@@ -110,7 +191,36 @@ const TONE: Record<WorkspaceTone, { card: string; icon: string; eyebrow: string;
   },
 };
 
+const NOTICE_TONE: Record<RoleConfig["noticeTone"], { card: string; icon: string }> = {
+  urgent: { card: "border-danger-700/20 bg-danger-50 text-slate-800", icon: "text-danger-700" },
+  clinical: { card: "border-clinical-700/15 bg-clinical-50 text-slate-800", icon: "text-clinical-700" },
+  operations: { card: "border-brand-700/15 bg-brand-50 text-slate-800", icon: "text-brand-700" },
+};
+
 export default function Home() {
+  const [activeRole, setActiveRole] = useState<RoleId>("patient");
+  const role = ROLES[activeRole];
+  const notice = NOTICE_TONE[role.noticeTone];
+
+  const selectRole = (nextRole: RoleId) => {
+    setActiveRole(nextRole);
+    window.requestAnimationFrame(() => document.getElementById(`role-tab-${nextRole}`)?.focus());
+  };
+
+  const onRoleKeyDown = (event: KeyboardEvent<HTMLButtonElement>, currentRole: RoleId) => {
+    const currentIndex = ROLE_IDS.indexOf(currentRole);
+    let nextIndex: number | null = null;
+
+    if (event.key === "ArrowRight") nextIndex = (currentIndex + 1) % ROLE_IDS.length;
+    if (event.key === "ArrowLeft") nextIndex = (currentIndex - 1 + ROLE_IDS.length) % ROLE_IDS.length;
+    if (event.key === "Home") nextIndex = 0;
+    if (event.key === "End") nextIndex = ROLE_IDS.length - 1;
+    if (nextIndex === null) return;
+
+    event.preventDefault();
+    selectRole(ROLE_IDS[nextIndex]);
+  };
+
   return (
     <MotionRoot>
       <div className="flex min-h-dvh flex-col bg-surface">
@@ -134,11 +244,11 @@ export default function Home() {
               aria-label="Primary navigation"
               className="order-3 flex w-full items-center gap-1 border-t border-line pt-2 text-sm font-semibold sm:order-none sm:w-auto sm:border-0 sm:pt-0"
             >
-              <a href="#patient-services" className="rounded-md px-3 py-2 text-muted no-underline transition-colors hover:bg-brand-50 hover:text-brand-800">
-                Patient services
+              <a href="#role-selector" className="rounded-md px-3 py-2 text-muted no-underline transition-colors hover:bg-brand-50 hover:text-brand-800">
+                Choose role
               </a>
               <a href="#workspaces" className="rounded-md px-3 py-2 text-muted no-underline transition-colors hover:bg-brand-50 hover:text-brand-800">
-                Workspaces
+                All screens
               </a>
               <Link to="/my-visits" className="rounded-md px-3 py-2 text-muted no-underline transition-colors hover:bg-brand-50 hover:text-brand-800">
                 My visits
@@ -148,69 +258,105 @@ export default function Home() {
         </header>
 
         <main id="main" className="mx-auto w-full max-w-[1400px] flex-1 px-4 py-6 sm:px-6 sm:py-8">
-          <motion.section
-            id="patient-services"
-            aria-labelledby="start-visit-heading"
-            variants={staggerParent(0.08, 0.04)}
-            initial="hidden"
-            animate="show"
-            className="grid overflow-hidden rounded-2xl border border-line bg-white shadow-card lg:grid-cols-[minmax(0,1.2fr)_minmax(20rem,0.8fr)]"
-          >
-            <div className="p-5 sm:p-7">
-              <motion.div variants={fadeUp} className="flex flex-wrap items-center gap-2">
-                <span className="inline-flex items-center gap-2 rounded-full bg-brand-50 px-3 py-1.5 text-sm font-semibold text-brand-800">
-                  <MicIcon className="size-4" /> Patient reception
-                </span>
-                <span className="text-sm font-medium text-muted">Voice-first · Tamil · Hindi · English</span>
-              </motion.div>
-              <motion.h1 id="start-visit-heading" variants={fadeUp} className="mt-5 max-w-2xl text-3xl font-bold tracking-tight text-ink sm:text-4xl">
-                Start an OPD visit with the right information, in the patient’s language.
-              </motion.h1>
-              <motion.p variants={fadeUp} className="mt-3 max-w-2xl text-lg text-muted">
-                <span lang="ta">உங்கள் மொழியில் பேசுங்கள்.</span> · <span lang="hi">अपनी भाषा में बोलिए।</span> · A guided check-in routes each visit before the consultation.
-              </motion.p>
-              <motion.div variants={fadeUp} className="mt-6 flex flex-wrap items-center gap-3">
-                <motion.div whileHover={{ y: -1 }} whileTap={{ scale: 0.98 }} transition={SPRING}>
-                  <Link to="/kiosk" className="inline-flex min-h-12 items-center gap-2 rounded-xl bg-brand-600 px-5 py-3 text-base font-bold text-white no-underline shadow-sm transition-colors hover:bg-brand-700">
-                    Begin at the kiosk <ArrowRightIcon className="size-5" />
-                  </Link>
-                </motion.div>
-                <Link to="/my-visits" className="inline-flex min-h-12 items-center rounded-xl border border-line bg-white px-5 py-3 text-base font-semibold text-ink no-underline transition-colors hover:bg-slate-50">
-                  View my visits
-                </Link>
-              </motion.div>
-              <motion.p variants={fadeUp} className="mt-4 text-sm text-muted">
-                Testing the flow? <Link to="/kiosk?sample=paati" className="font-semibold text-clinical-700 underline underline-offset-2">Run a guided sample visit</Link> without using a microphone.
-              </motion.p>
+          <section id="role-selector" aria-labelledby="role-heading" className="overflow-hidden rounded-2xl border border-line bg-white shadow-card scroll-mt-6">
+            <div className="border-b border-line bg-slate-50 px-5 py-5 sm:px-7 sm:py-6">
+              <p className="text-sm font-bold uppercase tracking-[0.08em] text-brand-700">OPD access</p>
+              <h1 id="role-heading" className="mt-1 text-2xl font-bold tracking-tight text-ink sm:text-3xl">Choose your workspace</h1>
+              <p className="mt-2 max-w-3xl text-sm leading-6 text-muted">Select Patient, Doctor, or Hospital to see the right actions and labelled menu for that role.</p>
+              <div role="tablist" aria-label="Choose an OPD role" className="mt-5 grid grid-cols-3 gap-2 sm:max-w-xl">
+                {ROLE_IDS.map((roleId) => {
+                  const option = ROLES[roleId];
+                  const selected = roleId === activeRole;
+                  const OptionIcon = option.Icon;
+                  return (
+                    <button
+                      key={roleId}
+                      id={`role-tab-${roleId}`}
+                      type="button"
+                      role="tab"
+                      aria-selected={selected}
+                      aria-controls="role-panel"
+                      tabIndex={selected ? 0 : -1}
+                      onClick={() => setActiveRole(roleId)}
+                      onKeyDown={(event) => onRoleKeyDown(event, roleId)}
+                      className={`relative flex min-h-16 min-w-0 flex-col items-center justify-center gap-1 rounded-xl border px-2 py-2 text-center text-xs font-bold transition-colors sm:min-h-18 sm:flex-row sm:gap-2 sm:px-3 sm:text-sm ${
+                        selected
+                          ? "border-brand-700 bg-brand-700 text-white shadow-sm"
+                          : "border-line bg-white text-muted hover:border-brand-600 hover:bg-brand-50 hover:text-brand-800"
+                      }`}
+                    >
+                      <OptionIcon className="size-5 shrink-0" />
+                      <span className="leading-tight">{option.label}</span>
+                      {selected && <CheckIcon className="size-4 shrink-0" />}
+                    </button>
+                  );
+                })}
+              </div>
             </div>
 
-            <motion.aside variants={fadeUp} aria-label="Before the visit" className="border-t border-line bg-slate-50 p-5 sm:p-7 lg:border-l lg:border-t-0">
-              <p className="text-sm font-bold uppercase tracking-[0.08em] text-brand-700">At the visit</p>
-              <ol className="mt-4 space-y-4">
-                {VISIT_STEPS.map(([number, title, detail]) => (
-                  <li key={number} className="flex gap-3">
-                    <span className="flex size-8 shrink-0 items-center justify-center rounded-full bg-brand-600 text-sm font-bold text-white tnum">{number}</span>
-                    <span>
-                      <span className="block font-semibold text-ink">{title}</span>
-                      <span className="mt-0.5 block text-sm leading-6 text-muted">{detail}</span>
-                    </span>
-                  </li>
-                ))}
-              </ol>
-              <div className="mt-5 flex items-start gap-2 rounded-xl border border-danger-700/20 bg-danger-50 px-3 py-3 text-sm leading-6 text-slate-800">
-                <ShieldIcon className="mt-0.5 size-5 shrink-0 text-danger-700" />
-                <p><strong>Emergency symptoms?</strong> Tell the nearest hospital staff member immediately. The kiosk will also stop and direct urgent cases.</p>
-              </div>
-            </motion.aside>
-          </motion.section>
+            <div id="role-panel" role="tabpanel" aria-labelledby={`role-tab-${activeRole}`}>
+              <AnimatePresence mode="wait" initial={false}>
+                <motion.div
+                  key={activeRole}
+                  initial={{ opacity: 0, y: 8 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  exit={{ opacity: 0, y: -6 }}
+                  transition={{ duration: 0.22 }}
+                  className="grid lg:grid-cols-[minmax(0,1.2fr)_minmax(20rem,0.8fr)]"
+                >
+                  <div className="p-5 sm:p-7">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="inline-flex items-center gap-2 rounded-full bg-brand-50 px-3 py-1.5 text-sm font-semibold text-brand-800">
+                        <role.Icon className="size-4" /> {role.eyebrow}
+                      </span>
+                      {activeRole === "patient" && <span className="text-sm font-medium text-muted">Voice-first · Tamil · Hindi · English</span>}
+                    </div>
+                    <h2 className="mt-5 max-w-2xl text-3xl font-bold tracking-tight text-ink sm:text-4xl">{role.title}</h2>
+                    {role.native && <p className="mt-3 max-w-2xl text-lg text-muted">{role.native}</p>}
+                    <p className="mt-3 max-w-2xl text-lg text-muted">{role.description}</p>
+                    <div className="mt-6 flex flex-wrap items-center gap-3">
+                      <motion.div whileHover={{ y: -1 }} whileTap={{ scale: 0.98 }} transition={SPRING}>
+                        <Link to={role.primary.to} className="inline-flex min-h-12 items-center gap-2 rounded-xl bg-brand-600 px-5 py-3 text-base font-bold text-white no-underline shadow-sm transition-colors hover:bg-brand-700">
+                          {role.primary.label} <ArrowRightIcon className="size-5" />
+                        </Link>
+                      </motion.div>
+                      <Link to={role.secondary.to} className="inline-flex min-h-12 items-center rounded-xl border border-line bg-white px-5 py-3 text-base font-semibold text-ink no-underline transition-colors hover:bg-slate-50">
+                        {role.secondary.label}
+                      </Link>
+                    </div>
+                    {role.helper && <p className="mt-4 text-sm text-muted">{role.helper}</p>}
+                  </div>
+
+                  <aside aria-label={role.menuTitle} className="border-t border-line bg-slate-50 p-5 sm:p-7 lg:border-l lg:border-t-0">
+                    <p className="text-sm font-bold uppercase tracking-[0.08em] text-brand-700">{role.menuTitle}</p>
+                    <ul className="mt-4 space-y-4">
+                      {role.menu.map(({ label, detail, Icon }) => (
+                        <li key={label} className="flex gap-3">
+                          <span className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-white text-brand-700 shadow-sm ring-1 ring-line"><Icon className="size-4" /></span>
+                          <span>
+                            <span className="block font-semibold text-ink">{label}</span>
+                            <span className="mt-0.5 block text-sm leading-6 text-muted">{detail}</span>
+                          </span>
+                        </li>
+                      ))}
+                    </ul>
+                    <div className={`mt-5 flex items-start gap-2 rounded-xl border px-3 py-3 text-sm leading-6 ${notice.card}`}>
+                      <ShieldIcon className={`mt-0.5 size-5 shrink-0 ${notice.icon}`} />
+                      <p>{role.notice}</p>
+                    </div>
+                  </aside>
+                </motion.div>
+              </AnimatePresence>
+            </div>
+          </section>
 
           <section id="workspaces" aria-labelledby="workspaces-heading" className="mt-8 scroll-mt-6">
             <div className="flex flex-wrap items-end justify-between gap-3">
               <div>
-                <p className="text-sm font-bold uppercase tracking-[0.08em] text-brand-700">OPD workspaces</p>
-                <h2 id="workspaces-heading" className="mt-1 text-2xl font-bold tracking-tight text-ink">Open the screen for your role</h2>
+                <p className="text-sm font-bold uppercase tracking-[0.08em] text-brand-700">All OPD screens</p>
+                <h2 id="workspaces-heading" className="mt-1 text-2xl font-bold tracking-tight text-ink">Open a workspace directly</h2>
               </div>
-              <p className="max-w-xl text-sm leading-6 text-muted">Each workspace keeps patient care, escalation, and communication in one clear operational flow.</p>
+              <p className="max-w-xl text-sm leading-6 text-muted">The role selector keeps access simple; these direct links remain available whenever you need a different operational screen.</p>
             </div>
             <motion.div
               variants={staggerParent(0.06, 0.08)}
