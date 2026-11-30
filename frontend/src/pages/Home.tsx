@@ -2,10 +2,10 @@ import { useState, type ComponentType, type KeyboardEvent, type ReactNode, type 
 import { AnimatePresence, motion } from "motion/react";
 import { Link } from "react-router-dom";
 import { BoardIcon, DeskIcon, MicIcon, StethoscopeIcon } from "../components/Icons";
-import { ArrowRightIcon, CheckIcon, InboxIcon, RulesIcon, ShieldIcon } from "../components/staff/icons";
+import { AlertIcon, ArrowRightIcon, CheckIcon, DEPT_ICONS, FileTextIcon, InboxIcon, RulesIcon, ShieldIcon } from "../components/staff/icons";
 import { fadeUp, MotionRoot, SPRING, staggerParent } from "../components/staff/motion";
 import StatusBanner from "../components/StatusBanner";
-import { SAFETY_COPY } from "../lib/api";
+import { DEPARTMENTS, SAFETY_COPY, type DepartmentId } from "../lib/api";
 
 type WorkspaceTone = "patient" | "doctor" | "desk" | "board";
 type RoleId = "patient" | "doctor" | "hospital";
@@ -23,11 +23,33 @@ interface Workspace {
   Icon: Icon;
 }
 
+/** Who can open a menu link. Shown as a badge so nobody is surprised by a login screen. */
+type Access = "open" | "patient" | "staff";
+
 interface RoleMenuItem {
+  /** Must be an existing route (see App.tsx); menus never link to features that do not exist. */
+  to: string;
   label: string;
   detail: string;
   Icon: Icon;
+  access: Access;
 }
+
+const ACCESS_LABEL: Record<Access, string> = {
+  open: "Open",
+  patient: "Mobile sign-in",
+  staff: "Staff PIN",
+};
+
+const DEPT_ORDER: DepartmentId[] = ["general", "paeds", "ent", "dental", "eye", "derm", "ortho", "obg"];
+
+const DOCTOR_DEPT_MENU: RoleMenuItem[] = DEPT_ORDER.map((id) => ({
+  to: `/doctor/${id}`,
+  label: DEPARTMENTS[id].name.replace(/ \(.*\)/, ""),
+  detail: `${DEPARTMENTS[id].room} · queue, summaries, consult and prescription`,
+  Icon: DEPT_ICONS[id] as Icon,
+  access: "staff",
+}));
 
 interface RoleConfig {
   label: string;
@@ -63,9 +85,10 @@ const ROLES: Record<RoleId, RoleConfig> = {
     helper: <><span>Testing the flow? </span><Link to="/kiosk?sample=paati" className="font-semibold text-clinical-700 underline underline-offset-2">Run a guided sample visit</Link><span> without using a microphone.</span></>,
     menuTitle: "Patient menu",
     menu: [
-      { label: "Language check-in", detail: "Tamil, Hindi, or English—by voice or by typing.", Icon: MicIcon },
-      { label: "Token and room", detail: "Keep your token with you for the department and room call.", Icon: BoardIcon },
-      { label: "Visit instructions", detail: "Review the doctor’s instructions and teach-back after consultation.", Icon: ShieldIcon },
+      { to: "/kiosk", label: "Start a visit", detail: "Sign in with your mobile number or continue as a guest, then speak in Tamil, Hindi or English.", Icon: MicIcon, access: "open" },
+      { to: "/my-visits", label: "My visits", detail: "Your tokens, rooms, emergency references and the doctor’s instructions, read aloud.", Icon: FileTextIcon, access: "patient" },
+      { to: "/kiosk?sample=paati", label: "Sample visit · Tamil", detail: "Watch Paati’s full visit play out without a microphone.", Icon: BoardIcon, access: "open" },
+      { to: "/kiosk?sample=toothache_hi", label: "Sample visit · Hindi", detail: "A toothache routed to the Dental OPD.", Icon: BoardIcon, access: "open" },
     ],
     notice: "Emergency symptoms? Tell the nearest hospital staff member immediately. The kiosk will also stop and direct urgent cases.",
     noticeTone: "urgent",
@@ -79,11 +102,7 @@ const ROLES: Record<RoleId, RoleConfig> = {
     primary: { to: "/doctor", label: "Open doctor console" },
     secondary: { to: "/doctor/general", label: "General Medicine" },
     menuTitle: "Doctor menu",
-    menu: [
-      { label: "Department queue", detail: "Choose a department and call the next waiting patient.", Icon: StethoscopeIcon },
-      { label: "Patient summary", detail: "Review the English summary alongside the patient’s own recordings.", Icon: RulesIcon },
-      { label: "Prescription and teach-back", detail: "Approve a draft plan, then confirm that the patient understands it.", Icon: ShieldIcon },
-    ],
+    menu: DOCTOR_DEPT_MENU,
     notice: "Clinical summaries and prescriptions remain drafts until the doctor signs off.",
     noticeTone: "clinical",
     Icon: StethoscopeIcon,
@@ -97,9 +116,9 @@ const ROLES: Record<RoleId, RoleConfig> = {
     secondary: { to: "/board", label: "Open waiting-hall board" },
     menuTitle: "Hospital menu",
     menu: [
-      { label: "Red-flag alerts", detail: "See and acknowledge urgent cases routed to the emergency counter.", Icon: ShieldIcon },
-      { label: "Reviews and grievances", detail: "Follow cases needing review and patient grievances with reference numbers.", Icon: InboxIcon },
-      { label: "Waiting-hall board", detail: "Show and announce token calls in Tamil, Hindi, and English.", Icon: BoardIcon },
+      { to: "/desk", label: "Hospital desk", detail: "Red-flag alerts with emergency references, reviews, grievances and the decision trace.", Icon: InboxIcon, access: "staff" },
+      { to: "/board", label: "Waiting-hall board", detail: "Token calls announced in Tamil, Hindi and English. Click once to enable sound.", Icon: BoardIcon, access: "open" },
+      { to: "/kiosk?sample=chestpain_ta", label: "Emergency handoff sample", detail: "A chest-pain case stopped at intake and handed to Counter 1.", Icon: AlertIcon, access: "open" },
     ],
     notice: "The hospital desk preserves the decision trace so staff can see what was proposed and what rules decided.",
     noticeTone: "operations",
@@ -278,6 +297,7 @@ export default function Home() {
                       aria-controls="role-panel"
                       tabIndex={selected ? 0 : -1}
                       onClick={() => setActiveRole(roleId)}
+                      aria-label={`${option.label} workspace`}
                       onKeyDown={(event) => onRoleKeyDown(event, roleId)}
                       className={`relative flex min-h-16 min-w-0 flex-col items-center justify-center gap-1 rounded-xl border px-2 py-2 text-center text-xs font-bold transition-colors sm:min-h-18 sm:flex-row sm:gap-2 sm:px-3 sm:text-sm ${
                         selected
@@ -327,19 +347,33 @@ export default function Home() {
                     {role.helper && <p className="mt-4 text-sm text-muted">{role.helper}</p>}
                   </div>
 
-                  <aside aria-label={role.menuTitle} className="border-t border-line bg-slate-50 p-5 sm:p-7 lg:border-l lg:border-t-0">
-                    <p className="text-sm font-bold uppercase tracking-[0.08em] text-brand-700">{role.menuTitle}</p>
-                    <ul className="mt-4 space-y-4">
-                      {role.menu.map(({ label, detail, Icon }) => (
-                        <li key={label} className="flex gap-3">
-                          <span className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-white text-brand-700 shadow-sm ring-1 ring-line"><Icon className="size-4" /></span>
-                          <span>
-                            <span className="block font-semibold text-ink">{label}</span>
-                            <span className="mt-0.5 block text-sm leading-6 text-muted">{detail}</span>
-                          </span>
-                        </li>
-                      ))}
-                    </ul>
+                  <aside aria-label={`${role.label} quick access and safety notice`} className="border-t border-line bg-slate-50 p-5 sm:p-7 lg:border-l lg:border-t-0">
+                    <nav aria-labelledby={`role-menu-${activeRole}`}>
+                      <h3 id={`role-menu-${activeRole}`} className="text-sm font-bold uppercase tracking-[0.08em] text-brand-700">{role.menuTitle}</h3>
+                      {activeRole !== "patient" && <p className="mt-1 text-xs text-muted">Staff screens ask for the staff PIN (demo PIN 2468).</p>}
+                      <ul className={`mt-3 grid gap-2 ${role.menu.length > 4 ? "sm:grid-cols-2" : ""}`}>
+                        {role.menu.map(({ to, label, detail, Icon: ItemIcon, access }) => (
+                          <li key={to}>
+                            <Link
+                              to={to}
+                              className="group flex min-h-14 gap-3 rounded-xl border border-transparent p-2.5 text-ink no-underline transition-colors hover:border-line hover:bg-white focus-visible:border-brand-600 focus-visible:bg-white focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-600"
+                            >
+                              <span aria-hidden="true" className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-white text-brand-700 shadow-sm ring-1 ring-line group-hover:bg-brand-50"><ItemIcon className="size-4" /></span>
+                              <span className="min-w-0 flex-1">
+                                <span className="flex flex-wrap items-center gap-x-2 gap-y-1">
+                                  <span className="font-semibold">{label}</span>
+                                  <span className={`rounded-full px-2 py-0.5 text-[11px] font-bold ${access === "staff" ? "bg-clinical-50 text-clinical-700" : access === "patient" ? "bg-brand-50 text-brand-700" : "bg-slate-100 text-slate-700"}`}>
+                                    {ACCESS_LABEL[access]}
+                                  </span>
+                                </span>
+                                <span className="mt-0.5 block text-sm leading-6 text-muted">{detail}</span>
+                              </span>
+                              <ArrowRightIcon aria-hidden="true" className="mt-1 size-4 shrink-0 text-muted transition-transform group-hover:translate-x-0.5 motion-reduce:transition-none motion-reduce:group-hover:translate-x-0" />
+                            </Link>
+                          </li>
+                        ))}
+                      </ul>
+                    </nav>
                     <div className={`mt-5 flex items-start gap-2 rounded-xl border px-3 py-3 text-sm leading-6 ${notice.card}`}>
                       <ShieldIcon className={`mt-0.5 size-5 shrink-0 ${notice.icon}`} />
                       <p>{role.notice}</p>
