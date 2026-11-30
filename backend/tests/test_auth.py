@@ -1,5 +1,5 @@
-"""Patient login (mobile, no OTP), visit history, staff PIN, staff-only routes, emergency refs,
-alert acknowledgement and persistent-storage migrations."""
+"""Patient login (mobile, no OTP), visit history, desk PIN, role-gated staff routes, emergency
+refs, alert acknowledgement and persistent-storage migrations."""
 
 from __future__ import annotations
 
@@ -8,20 +8,24 @@ import sqlite3
 from pathlib import Path
 
 import pytest
+from conftest import doctor_headers, triage_to
 from fastapi.testclient import TestClient
 
 from app import db
 
-STAFF_ONLY = [
+DOCTOR_ONLY = [
     ("get", "/api/patients/{sid}/summary", None),
     ("post", "/api/consult/{sid}/interpret", {"text": "hello", "from_lang": "en", "to_lang": "en"}),
     ("post", "/api/consult/{sid}/plan", {"items": []}),
     ("post", "/api/queue/GM-001/call", None),
+]
+DESK_ONLY = [
     ("get", "/api/alerts", None),
     ("post", "/api/alerts/{sid}/ack", None),
     ("get", "/api/civic/grievances", None),
     ("get", "/api/trace", None),
 ]
+DEMO = {"demo": True, "language": "en"}
 
 
 def login(client: TestClient, mobile: str = "9876543210", name: str = "Kanhaiya") -> dict:
@@ -95,13 +99,14 @@ def test_signed_in_session_skips_name_and_appears_in_history(guest_client: TestC
     assert v["summary_en"] and v["red_flags"] == [] and v["emergency_ref"] is None
     assert set(v) == {"session_id", "created_at", "stage", "department", "token", "room", "red_flags",
                       "emergency_ref", "summary_en", "instructions_native", "instructions_en",
-                      "teachback_passed"}
+                      "teachback_passed", "approved_by_name"}
 
 
-def test_guest_session_keeps_the_name_stage(guest_client: TestClient) -> None:
-    sid = guest_client.post("/api/sessions", json={"language": "en"}).json()["id"]
-    assert say(guest_client, sid, "yes")["stage"] == "name"
-    bad = guest_client.post("/api/sessions", json={"language": "en"}, headers={"X-Patient-Token": "x"}).json()
+def test_demo_session_keeps_the_name_stage(guest_client: TestClient) -> None:
+    created = guest_client.post("/api/sessions", json=DEMO).json()
+    assert created["intake"]["extra"]["demo"] is True
+    assert say(guest_client, created["id"], "yes")["stage"] == "name"
+    bad = guest_client.post("/api/sessions", json=DEMO, headers={"X-Patient-Token": "x"}).json()
     assert say(guest_client, bad["id"], "yes")["stage"] == "name"
 
 
@@ -111,24 +116,53 @@ def test_guest_session_keeps_the_name_stage(guest_client: TestClient) -> None:
 def test_staff_login(guest_client: TestClient) -> None:
     wrong = guest_client.post("/api/staff/login", json={"pin": "0000"})
     assert wrong.status_code == 401 and wrong.json()["error"] == "invalid_pin"
-    ok = guest_client.post("/api/staff/login", json={"pin": "2468"})
+    ok = guest_client.post("/api/staff/login", json={"pin": "2468"})  # no role = desk (old clients)
     assert ok.status_code == 200 and ok.json()["token"] and ok.json()["expires_at"].endswith("Z")
+    assert ok.json()["role"] == "desk" and ok.json()["doctor"] is None
+    desk = guest_client.post("/api/staff/login", json={"role": "desk", "pin": "2468"}).json()
+    me = guest_client.get("/api/staff/me", headers={"X-Staff-Token": desk["token"]}).json()
+    assert me == {"role": "desk", "doctor": None}
+    assert guest_client.get("/api/staff/me").json()["error"] == "staff_login_required"
 
 
-@pytest.mark.parametrize(("method", "path", "body"), STAFF_ONLY)
-def test_staff_routes_need_a_staff_token(guest_client: TestClient, method: str, path: str, body: dict | None) -> None:
-    sid = guest_client.post("/api/sessions", json={"language": "en"}).json()["id"]
+@pytest.mark.parametrize(("method", "path", "body"), DOCTOR_ONLY + DESK_ONLY)
+def test_staff_routes_need_the_right_role(guest_client: TestClient, method: str, path: str, body: dict | None) -> None:
+    sid = guest_client.post("/api/sessions", json=DEMO).json()["id"]
+    triage_to(sid, "general")
     url = path.format(sid=sid)
     kwargs = {"json": body} if body is not None else {}
     for headers in ({}, {"X-Staff-Token": "forged"}):
         response = getattr(guest_client, method)(url, headers=headers, **kwargs)
         assert response.status_code == 401 and response.json()["error"] == "staff_login_required", url
-    response = getattr(guest_client, method)(url, headers=staff(guest_client), **kwargs)
-    assert response.status_code != 401, url
+    doctor_route = (method, path, body) in DOCTOR_ONLY
+    right, wrong = (doctor_headers(guest_client), staff(guest_client))
+    if not doctor_route:
+        right, wrong = wrong, right
+    response = getattr(guest_client, method)(url, headers=wrong, **kwargs)
+    assert response.status_code == 403, url
+    assert response.json()["error"] == ("doctor_only" if doctor_route else "desk_only"), url
+    response = getattr(guest_client, method)(url, headers=right, **kwargs)
+    assert response.status_code not in (401, 403), (url, response.text)
+
+
+def test_patient_session_needs_login_unless_demo(guest_client: TestClient) -> None:
+    for headers in ({}, {"X-Patient-Token": "forged"}):
+        response = guest_client.post("/api/sessions", json={"language": "en"}, headers=headers)
+        assert response.status_code == 401 and response.json()["error"] == "patient_login_required"
+    token = login(guest_client)["token"]
+    ok = guest_client.post("/api/sessions", json={"language": "en"}, headers={"X-Patient-Token": token})
+    assert ok.status_code == 200 and "demo" not in ok.json()["intake"]["extra"]
+    demo = guest_client.post("/api/sessions", json={"language": "ta", "demo": True})
+    assert demo.status_code == 200 and demo.json()["intake"]["extra"]["demo"] is True
+    sample = next(s for s in guest_client.get("/api/samples").json() if s["id"] == "paati")
+    s = demo.json()
+    for text in sample["utterances"]:
+        s = guest_client.post(f"/api/sessions/{s['id']}/utterance", json={"text": text, "source": "sample"}).json()["session"]
+    assert s["stage"] == "token"
 
 
 def test_open_routes_stay_open(guest_client: TestClient) -> None:
-    sid = guest_client.post("/api/sessions", json={"language": "en"}).json()["id"]
+    sid = guest_client.post("/api/sessions", json=DEMO).json()["id"]
     for url in ("/api/health", "/api/status", "/api/samples", f"/api/sessions/{sid}", "/api/queue",
                 f"/api/trace?session_id={sid}"):
         assert guest_client.get(url).status_code == 200, url
@@ -136,7 +170,7 @@ def test_open_routes_stay_open(guest_client: TestClient) -> None:
 
 
 def test_public_queue_shows_initials_only(guest_client: TestClient) -> None:
-    sid = guest_client.post("/api/sessions", json={"language": "en"}).json()["id"]
+    sid = guest_client.post("/api/sessions", json=DEMO).json()["id"]
     for text in ("yes", "My name is Asha Devi", "I have a tooth pain", "3 days", "4", "none", "none"):
         s = say(guest_client, sid, text)
     while s["stage"] == "followups":

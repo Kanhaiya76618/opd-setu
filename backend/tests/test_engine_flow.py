@@ -9,6 +9,7 @@ from collections.abc import Iterator
 from typing import Any
 
 import pytest
+from conftest import doctor_headers
 from fastapi.testclient import TestClient
 
 from app.agents import followup, intake, redflags, summary, teachback, triage
@@ -104,7 +105,7 @@ def say(client: TestClient, sid: str, text: str, source: str = "typed") -> dict[
 
 
 def new_session(client: TestClient, language: str = "en") -> str:
-    response = client.post("/api/sessions", json={"language": language, "channel": "kiosk"})
+    response = client.post("/api/sessions", json={"demo": True, "language": language, "channel": "kiosk"})
     assert response.status_code == 200, response.text
     body = response.json()
     assert body["stage"] == "consent" and body["prompt"]["expects"] == "yes_no"
@@ -239,8 +240,10 @@ def test_stop_withdraws_and_deletes(app_client: TestClient) -> None:
 def test_call_token_plan_and_teachback(app_client: TestClient) -> None:
     s = run_to_token(app_client)
     sid, token = s["id"], s["token"]["token"]
+    doc = doctor_headers(app_client, s["token"]["department"])
+    assert app_client.post(f"/api/queue/{token}/call").json()["error"] == "doctor_only"  # desk token
     with app_client.websocket_connect("/ws/hospital") as ws:
-        called = app_client.post(f"/api/queue/{token}/call")
+        called = app_client.post(f"/api/queue/{token}/call", headers=doc)
         msg = next(m for m in (ws.receive_json() for _ in range(30)) if m["type"] == "token.called")
     assert called.status_code == 200 and called.json()["status"] == "called"
     assert msg["data"]["token"] == token and set(msg["data"]["announcements"]) == {"ta", "hi", "en"}
@@ -248,16 +251,18 @@ def test_call_token_plan_and_teachback(app_client: TestClient) -> None:
     s = app_client.get(f"/api/sessions/{sid}").json()
     assert s["stage"] == "consult" and s["token"]["status"] == "called"
 
-    summary_ = app_client.get(f"/api/patients/{sid}/summary").json()
+    summary_ = app_client.get(f"/api/patients/{sid}/summary", headers=doc).json()
     assert summary_["summary_en"] == "fake summary for Asha"
 
     plan = {"items": [{"medicine": "Paracetamol", "dose": "500 mg", "morning": True,
                        "night": True, "food": "after", "days": 3}]}
-    response = app_client.post(f"/api/consult/{sid}/plan", json=plan)
+    response = app_client.post(f"/api/consult/{sid}/plan", json=plan, headers=doc)
     assert response.status_code == 200
+    assert response.json()["approved_by"] == {"id": "dr-meena", "name": "Dr. Meena Raman"}
     assert response.json()["instructions_en"].startswith("Take in the morning")
     s = app_client.get(f"/api/sessions/{sid}").json()
     assert s["stage"] == "teachback" and s["instructions_native"]
+    assert s["approved_by"] == {"id": "dr-meena", "name": "Dr. Meena Raman"}
     assert app_client.get("/api/queue").json()[0]["status"] == "done"
 
     s = say(app_client, sid, "only at night")["session"]

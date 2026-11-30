@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 
+from conftest import doctor_headers
 from fastapi.testclient import TestClient
 
 from app.privacy import scrub
@@ -34,7 +35,7 @@ def test_scrub_replaces_aadhaar_and_otp() -> None:
 
 
 def test_intake_never_stores_aadhaar_or_otp(client: TestClient) -> None:
-    session = client.post("/api/sessions", json={"language": "en", "channel": "kiosk"}).json()
+    session = client.post("/api/sessions", json={"demo": True, "language": "en", "channel": "kiosk"}).json()
     sid = session["id"]
 
     turns = 0
@@ -54,7 +55,8 @@ def test_intake_never_stores_aadhaar_or_otp(client: TestClient) -> None:
     _assert_clean(blob, "stored session")
     assert "[ID number removed]" in blob
 
-    summary = client.get(f"/api/patients/{sid}/summary")
+    summary = client.get(f"/api/patients/{sid}/summary",
+                         headers=doctor_headers(client, session["token"]["department"]))
     assert summary.status_code == 200, summary.text
     _assert_clean(summary.text, "doctor summary")
 

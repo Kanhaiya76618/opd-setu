@@ -38,6 +38,17 @@ def clean_key(value: str | None) -> str:
     return value
 
 
+def parse_doctor_pins(raw: str) -> dict[str, str]:
+    """"dr-meena:1234, dr-ravi:9999" -> {"dr-meena": "1234", "dr-ravi": "9999"} (bad pairs skipped)."""
+    pins: dict[str, str] = {}
+    for pair in raw.split(","):
+        doctor_id, sep, pin = pair.partition(":")
+        doctor_id, pin = doctor_id.strip(), pin.strip()
+        if sep and doctor_id and clean_key(pin):
+            pins[doctor_id] = pin
+    return pins
+
+
 class Settings(BaseModel):
     """Runtime configuration. Construct with `Settings.from_env()`."""
 
@@ -49,7 +60,10 @@ class Settings(BaseModel):
     llm_provider: str = "auto"
     data_dir: Path = Path("/data")
     port: int = 8000
-    staff_pin: str = "2468"  # STAFF_PIN; the default lets the demo work with no .env
+    # Desk PIN: DESK_PIN, else the older STAFF_PIN, else "2468" (the demo works with no .env).
+    desk_pin: str = "2468"
+    # DOCTOR_PINS "dr-meena:1234,dr-ravi:9999" overrides the seeded demo doctors' PINs.
+    doctor_pins: dict[str, str] = {}
     version: str = VERSION
     llm_timeout_s: float = LLM_TIMEOUT_S
     # Not env-configurable: fixed locations inside the image (and the repo for local dev).
@@ -78,7 +92,8 @@ class Settings(BaseModel):
             llm_provider=llm_provider,
             data_dir=Path(data_dir),
             port=port,
-            staff_pin=(env.get("STAFF_PIN") or "").strip() or "2468",
+            desk_pin=(env.get("DESK_PIN") or "").strip() or (env.get("STAFF_PIN") or "").strip() or "2468",
+            doctor_pins=parse_doctor_pins(env.get("DOCTOR_PINS") or ""),
         )
 
 

@@ -12,7 +12,7 @@ def eligibility(client: TestClient, **answers: object) -> dict:
 
 
 def test_eligibility_vay_vandana_for_70_plus(bare_client: TestClient) -> None:
-    sid = bare_client.post("/api/sessions", json={"language": "ta"}).json()["id"]
+    sid = bare_client.post("/api/sessions", json={"demo": True, "language": "ta"}).json()["id"]
     body = bare_client.post("/api/civic/eligibility", json={"session_id": sid, "answers": {
         "age": 72, "lives_in_tamil_nadu": True, "has_ration_card": True,
         "income_below_1_2_lakh": True}}).json()
@@ -46,7 +46,7 @@ def test_eligibility_cmchis_and_honest_unknowns(bare_client: TestClient) -> None
 
 
 def test_grievance_completeness_and_update(bare_client: TestClient) -> None:
-    sid = bare_client.post("/api/sessions", json={"language": "en"}).json()["id"]
+    sid = bare_client.post("/api/sessions", json={"demo": True, "language": "en"}).json()["id"]
     first_text = "I waited four hours at the pharmacy and nobody came."
     with bare_client.websocket_connect("/ws/hospital") as ws:
         first = bare_client.post("/api/civic/grievance",
@@ -82,7 +82,7 @@ def test_grievance_without_session_scrubs_ids(bare_client: TestClient) -> None:
 
 
 def test_grievance_tamil_draft(bare_client: TestClient) -> None:
-    sid = bare_client.post("/api/sessions", json={"language": "ta"}).json()["id"]
+    sid = bare_client.post("/api/sessions", json={"demo": True, "language": "ta"}).json()["id"]
     text = "மருந்தகத்தில் மருந்து இல்லை என்று வெளியே வாங்கச் சொன்னார்கள். பணம் திருப்பித் தர வேண்டும்."
     g = bare_client.post("/api/civic/grievance",
                          json={"session_id": sid, "text": text, "language": "ta"}).json()

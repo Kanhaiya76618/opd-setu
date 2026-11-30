@@ -4,7 +4,11 @@
     GET  /api/patients/me       header X-Patient-Token -> {"patient", "visits": Visit[]} (newest
                                 first), 401 patient_login_required without a valid token
     POST /api/patients/logout   header X-Patient-Token (no body) -> {"ok": true}
-    POST /api/staff/login       {"pin"} -> {"token", "expires_at"} (12 h); 401 invalid_pin
+    GET  /api/staff/doctors     (open) -> DoctorOut[] {id, name, department, department_name, room}
+    POST /api/staff/login       {"role": "doctor", "doctor_id", "pin"} | {"role": "desk", "pin"}
+                                (no role = desk) -> {"token", "expires_at", "role", "doctor"?} (12 h);
+                                401 invalid_pin, 429 after repeated failures
+    GET  /api/staff/me          header X-Staff-Token -> {"role", "doctor"?}; 401 staff_login_required
 """
 
 from __future__ import annotations
@@ -17,10 +21,12 @@ from .. import auth, db
 from ..models import (
     PatientLoginRequest,
     PatientLoginResponse,
+    DoctorOut,
     PatientMeResponse,
     Session,
     StaffLoginRequest,
     StaffLoginResponse,
+    StaffMe,
     Visit,
 )
 from ..orchestrator import engine
@@ -57,6 +63,7 @@ def visit_for(s: Session) -> Visit:
         instructions_native=s.instructions_native,
         instructions_en=s.intake.extra.get("instructions_en"),
         teachback_passed=s.teachback.passed if s.teachback else None,
+        approved_by_name=s.approved_by.name if s.approved_by else None,
     )
 
 
@@ -75,10 +82,29 @@ async def patient_logout(request: Request) -> dict[str, bool]:
     return {"ok": True}
 
 
+@router.get("/staff/doctors", response_model=list[DoctorOut])
+async def list_doctors() -> list[DoctorOut]:
+    return [auth.doctor_out(row) for row in db.list_doctors()]
+
+
 @router.post("/staff/login", response_model=StaffLoginResponse)
 async def staff_login(request: Request, body: StaffLoginRequest) -> StaffLoginResponse:
+    if body.role == "doctor":
+        doctor = auth.check_pin(request, body.pin, doctor_id=(body.doctor_id or "").strip())
+        assert doctor is not None
+        token = auth.new_token()
+        expires = auth.iso(auth.staff_expiry())
+        db.add_staff_token(token, auth.now_iso(), expires, role="doctor", doctor_id=doctor["id"])
+        return StaffLoginResponse(token=token, expires_at=expires, role="doctor",
+                                  doctor=auth.doctor_out(doctor))
     auth.check_pin(request, body.pin)
     token = auth.new_token()
     expires = auth.iso(auth.staff_expiry())
-    db.add_staff_token(token, auth.now_iso(), expires)
-    return StaffLoginResponse(token=token, expires_at=expires)
+    db.add_staff_token(token, auth.now_iso(), expires, role="desk")
+    return StaffLoginResponse(token=token, expires_at=expires, role="desk")
+
+
+@router.get("/staff/me", response_model=StaffMe)
+async def staff_me(request: Request) -> StaffMe:
+    staff = auth.require_staff(request)
+    return StaffMe(role=staff.role, doctor=staff.doctor)  # type: ignore[arg-type]

@@ -1,16 +1,18 @@
 """Kiosk sessions, evidence clips, demo samples, alerts and the agent trace (ARCHITECTURE s.5).
 
-    POST /api/sessions                     CreateSessionRequest -> Session (with a valid
-                                           X-Patient-Token: linked to that patient, name known,
-                                           consent goes straight to the complaint)
+    POST /api/sessions                     CreateSessionRequest -> Session. Needs a valid
+                                           X-Patient-Token (linked to that patient, name known,
+                                           consent goes straight to the complaint) unless
+                                           `demo: true` (scripted samples; intake.extra.demo,
+                                           never linked); else 401 patient_login_required
     GET  /api/sessions/{id}                -> Session
     POST /api/sessions/{id}/utterance      UtteranceRequest -> TurnResult
     POST /api/sessions/{id}/audio          multipart file + turn -> {"clip_id"}  (after consent)
     GET  /api/clips/{clip_id}              -> audio bytes
     GET  /api/samples                      -> Sample[]
-    GET  /api/alerts               [staff] -> recent redflag.alert payloads, newest first
-    POST /api/alerts/{session_id}/ack [staff] -> that alert with ack_at
-    GET  /api/trace?session_id=            -> TraceEvent[] (without session_id: staff only)
+    GET  /api/alerts                [desk] -> recent redflag.alert payloads, newest first
+    POST /api/alerts/{session_id}/ack [desk] -> that alert with ack_at
+    GET  /api/trace?session_id=            -> TraceEvent[] (without session_id: desk only)
 """
 
 from __future__ import annotations
@@ -50,7 +52,10 @@ def _clips_dir():
 
 @router.post("/sessions", response_model=Session)
 async def create_session(request: Request, body: CreateSessionRequest) -> Session:
-    patient = auth.patient_from_request(request)
+    if body.demo:  # a labelled scripted sample: never linked to a patient
+        return await engine.create_session(body.language, body.channel,
+                                           registry=request.app.state.registry, demo=True)
+    patient = auth.require_patient(request)
     return await engine.create_session(body.language, body.channel, registry=request.app.state.registry,
                                        patient=patient)
 
@@ -117,15 +122,15 @@ async def list_samples(request: Request) -> list[Sample]:
     return await samples.list_samples(request.app.state.registry)
 
 
-@router.get("/alerts", dependencies=[Depends(auth.require_staff)])
+@router.get("/alerts", dependencies=[Depends(auth.require_desk)])
 async def list_alerts(limit: int = 50) -> list[dict[str, Any]]:
     """Recent red-flag alerts (newest first) so the desk survives a reload."""
     return db.list_alerts(limit=max(1, min(limit, 200)))
 
 
-@router.post("/alerts/{session_id}/ack", dependencies=[Depends(auth.require_staff)])
+@router.post("/alerts/{session_id}/ack", dependencies=[Depends(auth.require_desk)])
 async def ack_alert(session_id: str) -> dict[str, Any]:
-    """Counter 1 staff have the patient: mark the alert acknowledged (`ack_at`)."""
+    """Emergency staff have the patient: mark the alert acknowledged (`ack_at`)."""
     alert = db.ack_alert(session_id, auth.now_iso())
     if alert is None:
         raise ApiError(404, "not_found", f"No alert for session {session_id}")
@@ -134,7 +139,7 @@ async def ack_alert(session_id: str) -> dict[str, Any]:
 
 @router.get("/trace", response_model=list[TraceEvent])
 async def get_trace(request: Request, session_id: str | None = None, limit: int = 500) -> list[TraceEvent]:
-    """Agent steps, oldest first; all sessions (staff only) when `session_id` is omitted."""
+    """Agent steps, oldest first; all sessions (desk only) when `session_id` is omitted."""
     if not session_id:
-        auth.require_staff(request)
+        auth.require_desk(request)
     return db.list_trace(session_id=session_id, limit=max(1, min(limit, 2000)))

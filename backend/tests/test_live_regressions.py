@@ -10,6 +10,7 @@ from __future__ import annotations
 import asyncio
 
 import pytest
+from conftest import doctor_headers
 from fastapi.testclient import TestClient
 
 from app.agents import followup, intake, redflags, triage
@@ -117,7 +118,7 @@ def _say(client: TestClient, sid: str, text: str, **extra: object) -> dict:
 
 
 def _child_at_danger_question(client: TestClient) -> str:
-    sid = client.post("/api/sessions", json={"language": "en"}).json()["id"]
+    sid = client.post("/api/sessions", json={"demo": True, "language": "en"}).json()["id"]
     for text in ("yes", "My name is Asha", "my child is 3 years old and has fever and cough",
                  "two days", "3", "none", "none"):
         s = _say(client, sid, text)
@@ -170,7 +171,7 @@ def test_screen_headache_routes_to_general_with_eye_note() -> None:
 
 
 def test_full_live_transcript_reaches_a_token(guest_client: TestClient) -> None:
-    sid = guest_client.post("/api/sessions", json={"language": "hi"}).json()["id"]
+    sid = guest_client.post("/api/sessions", json={"demo": True, "language": "hi"}).json()["id"]
     stages = []
     for text in LIVE_TRANSCRIPT:
         s = _say(guest_client, sid, text)
@@ -185,6 +186,5 @@ def test_full_live_transcript_reaches_a_token(guest_client: TestClient) -> None:
     assert i["medicines"] == [] and i["allergies"] == []
     assert {"medicines", "allergies"} <= set(i["extra"]["none_fields"])
     assert s["triage"]["reasons"][0].startswith("R5") and "headache" in s["triage"]["reasons"][0]
-    staff = guest_client.post("/api/staff/login", json={"pin": "2468"}).json()["token"]
-    summary = guest_client.get(f"/api/patients/{sid}/summary", headers={"X-Staff-Token": staff}).json()
+    summary = guest_client.get(f"/api/patients/{sid}/summary", headers=doctor_headers(guest_client)).json()
     assert "Eye" in summary["summary_en"] and "RED FLAGS: none" in summary["summary_en"]

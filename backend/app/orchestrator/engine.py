@@ -32,6 +32,7 @@ Engine-owned keys in `Intake.extra` (agents may read them):
     clips              {field: clip_id} for complaint/duration/severity/medicines/allergies
     corrections        [{"field", "old", "new", "text"}] from the read-back
     channel            "kiosk"
+    demo               true on a labelled scripted-sample session (no patient login)
 """
 
 from __future__ import annotations
@@ -52,6 +53,7 @@ from ..clinical.departments import DEPARTMENTS, EMERGENCY_COUNTER
 from ..clinical.followups import DANGER_IDS
 from ..errors import ApiError
 from ..models import (
+    ApprovedBy,
     DepartmentId,
     DoctorSummary,
     Intake,
@@ -85,7 +87,7 @@ SAFETY_COPY_EN = "OPD Setu does not diagnose or prescribe. Research prototype, n
 ENGINE_KEYS = {
     "consent", "asked", "current_question", "answers", "none_fields", "dept_guess", "turns",
     "clip_ids", "clips", "corrections", "channel", "awaiting_correction", "consent_ts",
-    "reasked", "unclear_answers", "patient_id",
+    "reasked", "unclear_answers", "patient_id", "demo",
 }
 # Danger yes/no answers: these words may surround a bare yes/no without changing it.
 _YES_NO_FILLER = {"जी", "ji", "है", "hai", "हैं", "hain", "sir", "madam", "सर", "मैडम", "तो", "to",
@@ -552,14 +554,18 @@ def _new_session_id() -> str:
 
 async def create_session(
     language: Language, channel: str = "kiosk", *, registry: ProviderRegistry | None = None,
-    fx: Effects | None = None, patient: dict[str, Any] | None = None,
+    fx: Effects | None = None, patient: dict[str, Any] | None = None, demo: bool = False,
 ) -> Session:
     """`POST /api/sessions`: new session at stage "consent" with the consent prompt.
 
     A signed-in `patient` (row from `db.patients`) is linked to the session and their name is
-    already known, so consent goes straight to the complaint."""
+    already known, so consent goes straight to the complaint. A `demo` session (scripted
+    sample, no login) is marked `intake.extra.demo` and otherwise behaves as before."""
     fx = fx or Effects()
     extra: dict[str, Any] = {"channel": channel}
+    if demo:
+        extra["demo"] = True
+        patient = None
     if patient:
         extra["patient_id"] = patient["id"]
     session = Session(
@@ -570,8 +576,8 @@ async def create_session(
         intake=Intake(name=(patient or {}).get("name") or None, extra=extra),
     )
     ctx = AgentContext(session=session, providers=registry or get_registry(), record=fx.live)
-    ctx.trace(AGENT, "create_session", f"lang={language} channel={channel}", "stage=consent",
-              "rules", "rules", 0.0)
+    ctx.trace(AGENT, "create_session", f"lang={language} channel={channel}" + (" demo" if demo else ""),
+              "stage=consent", "rules", "rules", 0.0)
     fx.save(session)
     if patient and fx.live:
         db.link_session_patient(session.id, patient["id"])
@@ -1095,9 +1101,12 @@ def _fallback_instructions(plan: list[PlanItem], lang: Language) -> tuple[str, s
 
 
 async def submit_plan(
-    session_id: str, items: list[PlanItem], *, registry: ProviderRegistry | None = None
+    session_id: str, items: list[PlanItem], *, registry: ProviderRegistry | None = None,
+    approved_by: ApprovedBy | None = None,
 ) -> tuple[str, str]:
-    """Doctor's plan -> instructions in the patient's language; session -> teachback."""
+    """Doctor's plan -> instructions in the patient's language; session -> teachback.
+
+    `approved_by` is the signed-in doctor who approved it (kept on the session and the visit)."""
     if not items:
         raise ApiError(400, "empty_plan", "Add at least one medicine to the plan.")
     async with _lock_for(session_id):
@@ -1109,6 +1118,7 @@ async def submit_plan(
             lambda: _fallback_instructions(items, s.language), "English template",
         )
         s.plan = list(items)
+        s.approved_by = approved_by
         s.instructions_native = native
         s.teachback = None
         s.stage = "teachback"
@@ -1116,7 +1126,8 @@ async def submit_plan(
         s.prompt = Prompt(text_native=f"{native} {question.text_native}",
                           text_en=f"{english} {question.text_en}", expects="speech")
         s.intake.extra["instructions_en"] = english
-        ctx.trace(AGENT, "plan", f"{len(items)} item(s)", "instructions -> teachback",
+        ctx.trace(AGENT, "plan", f"{len(items)} item(s)",
+                  "instructions -> teachback" + (f"; approved by {approved_by.name}" if approved_by else ""),
                   "rules", "rules", 0.0)
         Effects().save(s)
         item = db.get_queue_item_for_session(s.id)

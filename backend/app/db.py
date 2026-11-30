@@ -8,7 +8,10 @@ Tables:
 - grievances (id, session_id, status, data JSON = Grievance, created_at)
 - trace      (id autoincrement, ts, session_id, agent, action, input_summary, output_summary,
               provider, decided_by, latency_ms)
-- alerts     (id autoincrement, ts, session_id, data JSON = redflag.alert payload)
+- alerts     (id autoincrement, ts, session_id, data JSON = redflag.alert payload, ack_at)
+- patients, patient_tokens   mobile sign-in (no OTP)
+- doctors    (id slug, name, department, pin_salt, pin_hash, created_at): seeded demo doctors
+- staff_tokens (token, created_at, expires_at, role doctor|desk, doctor_id)
 
 One process-wide connection guarded by a lock: calls are short and local, so they are
 safe to make from async handlers. `init_db()` is called by the app lifespan (and by tests
@@ -100,6 +103,14 @@ CREATE TABLE IF NOT EXISTS staff_tokens (
     created_at  TEXT NOT NULL,
     expires_at  TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS doctors (
+    id          TEXT PRIMARY KEY,
+    name        TEXT NOT NULL,
+    department  TEXT NOT NULL,
+    pin_salt    TEXT NOT NULL,
+    pin_hash    TEXT NOT NULL,
+    created_at  TEXT NOT NULL
+);
 CREATE TABLE IF NOT EXISTS counters (
     day    TEXT NOT NULL,
     name   TEXT NOT NULL,
@@ -113,6 +124,8 @@ CREATE TABLE IF NOT EXISTS counters (
 _ADDED_COLUMNS = [
     ("sessions", "patient_id", "TEXT"),
     ("alerts", "ack_at", "TEXT"),
+    ("staff_tokens", "role", "TEXT"),  # NULL on tokens from the old shared PIN = desk
+    ("staff_tokens", "doctor_id", "TEXT"),
 ]
 
 IST = timezone(timedelta(hours=5, minutes=30))  # hospital clock; India has no DST
@@ -568,18 +581,61 @@ def delete_patient_token(token: str) -> None:
         conn.execute("DELETE FROM patient_tokens WHERE token = ?", (token,))
 
 
-def add_staff_token(token: str, created_at: str, expires_at: str) -> None:
+def add_staff_token(token: str, created_at: str, expires_at: str, role: str = "desk",
+                    doctor_id: str | None = None) -> None:
     with connection() as conn:
         conn.execute("DELETE FROM staff_tokens WHERE expires_at <= ?", (created_at,))
-        conn.execute("INSERT INTO staff_tokens (token, created_at, expires_at) VALUES (?, ?, ?)",
-                     (token, created_at, expires_at))
+        conn.execute("INSERT INTO staff_tokens (token, created_at, expires_at, role, doctor_id)"
+                     " VALUES (?, ?, ?, ?, ?)", (token, created_at, expires_at, role, doctor_id))
+
+
+def staff_for_token(token: str, now: str) -> dict[str, Any] | None:
+    """{"role", "doctor_id"} for a live staff token (old role-less tokens are desk)."""
+    with connection() as conn:
+        row = conn.execute("SELECT role, doctor_id FROM staff_tokens WHERE token = ? AND expires_at > ?",
+                           (token, now)).fetchone()
+    if row is None:
+        return None
+    return {"role": row["role"] or "desk", "doctor_id": row["doctor_id"]}
 
 
 def staff_token_valid(token: str, now: str) -> bool:
+    return staff_for_token(token, now) is not None
+
+
+# --------------------------------------------------------------------------- doctors
+
+
+def count_doctors() -> int:
     with connection() as conn:
-        row = conn.execute("SELECT 1 FROM staff_tokens WHERE token = ? AND expires_at > ?",
-                           (token, now)).fetchone()
-    return row is not None
+        return int(conn.execute("SELECT COUNT(*) FROM doctors").fetchone()[0])
+
+
+def insert_doctor(doctor_id: str, name: str, department: str, pin_salt: str, pin_hash: str,
+                  created_at: str) -> None:
+    with connection() as conn:
+        conn.execute("INSERT OR IGNORE INTO doctors (id, name, department, pin_salt, pin_hash, created_at)"
+                     " VALUES (?, ?, ?, ?, ?, ?)", (doctor_id, name, department, pin_salt, pin_hash, created_at))
+
+
+def set_doctor_pin(doctor_id: str, pin_salt: str, pin_hash: str) -> bool:
+    with connection() as conn:
+        cur = conn.execute("UPDATE doctors SET pin_salt = ?, pin_hash = ? WHERE id = ?",
+                           (pin_salt, pin_hash, doctor_id))
+    return cur.rowcount > 0
+
+
+def get_doctor(doctor_id: str) -> dict[str, Any] | None:
+    """Full row including `pin_salt` / `pin_hash`: never return it from an API as is."""
+    with connection() as conn:
+        row = conn.execute("SELECT * FROM doctors WHERE id = ?", (doctor_id,)).fetchone()
+    return dict(row) if row else None
+
+
+def list_doctors() -> list[dict[str, Any]]:
+    with connection() as conn:
+        rows = conn.execute("SELECT id, name, department FROM doctors ORDER BY created_at, rowid").fetchall()
+    return [dict(r) for r in rows]
 
 
 def link_session_patient(session_id: str, patient_id: str) -> None:

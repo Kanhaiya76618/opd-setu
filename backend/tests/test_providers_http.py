@@ -3,7 +3,7 @@ failure -> ProviderError, keys never in errors, and the keyed API paths with fal
 
 from __future__ import annotations
 
-from conftest import staff_login
+from conftest import doctor_headers, staff_login, triage_to
 
 import asyncio
 import base64
@@ -179,8 +179,9 @@ def test_keyed_status_stt_tts_interpret(mock_http, sarvam_client: TestClient) ->
     assert tts.headers["x-tts-provider"] == "sarvam"
     again = sarvam_client.post("/api/tts", json={"text": "வணக்கம்", "language": "ta"})
     assert again.headers["x-tts-cache"] == "hit"
-    sid = sarvam_client.post("/api/sessions", json={"language": "ta"}).json()["id"]
-    out = sarvam_client.post(f"/api/consult/{sid}/interpret",
+    sid = sarvam_client.post("/api/sessions", json={"demo": True, "language": "ta"}).json()["id"]
+    triage_to(sid, "dental")
+    out = sarvam_client.post(f"/api/consult/{sid}/interpret", headers=doctor_headers(sarvam_client, "dental"),
                              json={"text": "Take one tablet.", "from_lang": "en", "to_lang": "ta"})
     assert out.json() == {"text": "ஒரு மாத்திரை.", "provider": "sarvam"}
 

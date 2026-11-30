@@ -138,6 +138,13 @@ class TraceEvent(BaseModel):
     latency_ms: float = 0.0
 
 
+class ApprovedBy(BaseModel):
+    """The doctor (a real hospital clinician, never the AI) who approved a plan."""
+
+    id: str
+    name: str
+
+
 class Session(BaseModel):
     id: str
     language: Language
@@ -150,6 +157,7 @@ class Session(BaseModel):
     instructions_native: str | None = None
     teachback: TeachBack | None = None
     emergency_ref: str | None = None  # "EM-20261130-007" once a red flag sends them to Counter 1
+    approved_by: ApprovedBy | None = None  # doctor who submitted the plan
     created_at: str = Field(default_factory=utc_now_iso)
     updated_at: str = Field(default_factory=utc_now_iso)
 
@@ -297,6 +305,10 @@ class ErrorResponse(BaseModel):
 class CreateSessionRequest(BaseModel):
     language: Language
     channel: str = "kiosk"
+    demo: bool = False  # scripted sample (`/api/samples`): no patient login needed
+
+
+SessionCreate = CreateSessionRequest  # name used in the 30 Nov contract
 
 
 class UtteranceRequest(BaseModel):
@@ -333,6 +345,7 @@ class PlanRequest(BaseModel):
 class PlanResponse(BaseModel):
     instructions_native: str
     instructions_en: str
+    approved_by: ApprovedBy | None = None
 
 
 class EligibilityRequest(BaseModel):
@@ -400,6 +413,7 @@ class Visit(BaseModel):
     instructions_native: str | None = None
     instructions_en: str | None = None
     teachback_passed: bool | None = None
+    approved_by_name: str | None = None
 
 
 class PatientMeResponse(BaseModel):
@@ -407,10 +421,32 @@ class PatientMeResponse(BaseModel):
     visits: list[Visit] = Field(default_factory=list)
 
 
+StaffRole = Literal["doctor", "desk"]
+
+
+class DoctorOut(BaseModel):
+    """A hospital doctor as listed on the staff login screen (the PIN is never returned)."""
+
+    id: str
+    name: str
+    department: DepartmentId
+    department_name: str
+    room: str
+
+
 class StaffLoginRequest(BaseModel):
+    role: StaffRole = "desk"  # no role = desk (the old single-PIN login)
+    doctor_id: str | None = None
     pin: str
 
 
 class StaffLoginResponse(BaseModel):
     token: str
     expires_at: str
+    role: StaffRole = "desk"
+    doctor: DoctorOut | None = None
+
+
+class StaffMe(BaseModel):
+    role: StaffRole
+    doctor: DoctorOut | None = None
