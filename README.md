@@ -19,6 +19,20 @@ OPD Setu is a voice-first kiosk and staff console for the outpatient department 
 
 ---
 
+## Screenshots
+
+Captured from the running app with the built-in demo patients (scripted, fictional; no real patient data).
+
+| | |
+|---|---|
+| <img src="docs/images/home.png" alt="OPD Setu home page with the Try Paati's visit button" width="420"> | <img src="docs/images/doctor-summary.png" alt="Doctor console showing Paati's one-screen English summary" width="420"> |
+| **Home.** One click starts Paati's scripted Tamil visit; no microphone or keys needed. | **Doctor console.** Paati's one-screen English summary, routed by rules, with her own Tamil words. |
+| <img src="docs/images/desk-redflag-trace.png" alt="Hospital desk with a red-flag alert, queues, a grievance and the agent trace" width="420"> | <img src="docs/images/board.png" alt="Waiting-hall board calling tokens GM-002 and DN-001" width="420"> |
+| **Hospital desk.** A chest-pain red flag ("Send to Counter 1 now"), every OPD queue, a spoken grievance and the agent trace. | **Waiting-hall board.** Tokens called in Tamil, Hindi and English. |
+| <img src="docs/images/kiosk-token.png" alt="Kiosk on a phone showing token GM-003 for General Medicine" width="200"> <img src="docs/images/kiosk-emergency.png" alt="Kiosk emergency screen: Go to Counter 1 now" width="200"> | **Kiosk (phone size).** Left: Paati's spoken token for General Medicine. Right: chest pain and breathlessness in Tamil stop intake and send the patient to Counter 1. |
+
+---
+
 ## For judges: run it in 60 seconds
 
 > **You need:** Docker Desktop (running) and Google Chrome. **No `.env` file and no API keys.**
@@ -66,6 +80,8 @@ Paati is 72, lives in Madurai, has diabetes and speaks only Tamil. She can expla
 Sources and caveats are in [docs/research/clinical_civic_evidence.md](docs/research/clinical_civic_evidence.md).
 
 ## The solution
+
+![Paati's visit in eight steps: speak, read-back, red-flag check, route to 1 of 8 OPDs, token, doctor summary, teach-back, paying for care and feedback](docs/deck/visuals/journey.svg)
 
 What Paati experiences, in her own language:
 
@@ -213,6 +229,8 @@ flowchart LR
 
 ## Agents listen and propose. Rules decide. The doctor approves.
 
+![Eight agents around a deterministic orchestrator; rules-only agents in solid blue, LLM-assisted agents in dashed orange; the doctor approves](docs/deck/visuals/orchestration.svg)
+
 The safety design in plain words, then the details.
 
 - **Red flags are rules only.** The RedFlagGate never calls a language model. Its table ([backend/app/clinical/redflags_data.py](backend/app/clinical/redflags_data.py), versioned, `2026-11-29.1`) follows public protocols: the AIIMS Triage Protocol for adults, WHO IMCI and ETAT danger signs for children, ICMR antenatal danger signs for pregnancy, plus specialty rules (dental spreading infection, eye injury, cauda equina and others). Every rule and its source is listed in [docs/CLINICAL_RULES.md](docs/CLINICAL_RULES.md).
@@ -240,6 +258,8 @@ The 8 OPDs: General Medicine (Room 1), Paediatrics (2), ENT (3), Dental (4), Eye
 
 ## Who it is for
 
+<img src="docs/deck/visuals/ageing.svg" alt="Indians aged 60 or over: about 149 million in 2022, a projected 347 million in 2050 (UNFPA and IIPS, India Ageing Report 2023)" width="420">
+
 | Who | Why it matters |
 |---|---|
 | **Patients** | Older people first: about 149 million Indians are 60 or over, rising to about 347 million by 2050 (UNFPA India Ageing Report 2023). Also migrant workers who need care in another state's language. |
@@ -248,6 +268,8 @@ The 8 OPDs: General Medicine (Room 1), Paediatrics (2), ENT (3), Dental (4), Eye
 | **Hospital administration** | A consent-first, self-hosted tool that runs with no paid keys, fits existing rails such as ABHA Scan & Share OPD tokens (over 23 crore tokens by mid-2026, secondary report), and supports the grievance mechanism required by the Patient Rights Charter. |
 
 ## Dependencies and risks
+
+![Fallback chains: speech to text, text to speech and the language model each fall back to a keyless option](docs/deck/visuals/fallbacks.svg)
 
 The core flow never depends on a paid key. Each outside service has a fallback that is already built.
 
@@ -263,6 +285,8 @@ The core flow never depends on a paid key. Each outside service has a fallback t
 Other risks: speech errors on elderly and dialect voices (mitigated by read-back, one-word correction and review flags); clinical liability (no diagnosis, the doctor approves, rules own safety); privacy law (consent first, no Aadhaar, local storage; most DPDP Rules obligations apply from May 2027, per secondary reports); scheme rules changing (rules are versioned in code). We have not yet measured cost per visit.
 
 ## Launch plan
+
+![Launch timeline: Pilot months 0-3, Expand 3-9, Integrate 6-12, then Sustain](docs/deck/visuals/timeline.svg)
 
 From the [deck](docs/deck/DECK.md). Each stage starts only after the previous stage's safety review.
 

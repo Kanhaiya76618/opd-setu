@@ -1,7 +1,8 @@
 # OPD Setu: pitch deck
 
 Scaler x Wispr Flow "India Runs on Voice" | Theme: Healthcare access
-Source for `OPD_Setu_deck.pdf` (13 slides, 16:9). Each slide: a title line, then the slide text, then speaker notes.
+Source for `OPD_Setu_deck.pdf` (10 slides, 16:9). Each slide: a title line, then the slide text, then speaker notes.
+Build: `uv run --with markdown python docs/deck/build_pdf.py`. Visuals are SVGs from `docs/deck/visuals/make_visuals.py`, placed with `<!-- visual: name -->`; `<!-- col -->` starts the right-hand column.
 
 ---
 
@@ -13,6 +14,9 @@ Speak once in Tamil or Hindi. Reach the right doctor. Understand their advice.
 - A voice-first kiosk and staff console for government-hospital outpatient departments
 - Healthcare access | research prototype, not a medical device
 - **Agents listen and propose. Rules decide. The doctor approves.**
+
+<!-- col -->
+<!-- visual: shot:kiosk-token.png -->
 
 Notes: One sentence to open with: "OPD Setu is what happens before and after the consultation, in the patient's own language."
 
@@ -27,6 +31,9 @@ Notes: One sentence to open with: "OPD Setu is what happens before and after the
 - The crowd is real: a Kolkata study reported a mean wait of about 99 minutes for a 6.5-minute consultation, and a Pune hospital about 59 minutes for 6.9 (both secondary reports, single sites).
 - Result: wrong department, missed details, repeat queues, and a family member who loses a day's wages to translate. She leaves unsure whether a tablet goes before or after food.
 
+<!-- col -->
+<!-- visual: waits -->
+
 Notes: Say the Kolkata and Pune figures as "single-site studies"; they show scale, not a national average.
 
 ---
@@ -37,59 +44,34 @@ Notes: Say the Kolkata and Pune figures as "single-site studies"; they show scal
 
 **Why voice, not a form:** Paati cannot read or type in any language, but she can describe her illness in Tamil. Today she needs a relative to translate; with OPD Setu she finishes intake, routing and the medicine check by speaking.
 
+<!-- visual: journey -->
+
 1. **Read-back.** She speaks; Setu repeats what it heard in Tamil and takes a one-word correction ("illa, naalu naal": only the duration changes).
 2. **Red-flag stop.** Chest pain, breathlessness, bleeding in pregnancy, child danger signs: intake stops, "Go to Counter 1 now", staff get a handoff card.
 3. **Route and token.** One of 8 OPDs, with a spoken token such as `DN-012 / Room 4`. The waiting-hall board calls it in Tamil, Hindi and English.
 4. **Doctor summary.** One English screen; each line plays her own words (when recorded with a microphone).
 5. **Teach-back.** The doctor approves the prescription; Setu asks her, in Tamil, when she will take it.
-6. **Paperwork.** Scheme eligibility, and a spoken grievance filed with a reference number.
+6. **Paperwork: paying for care and feedback.** Scheme eligibility, and a spoken grievance filed with a reference number.
 
 Notes: Interpretation in the consult room exists too, but it is a supporting feature. Lead with what happens before and after.
 
 ---
 
-## Slide 4. How it works
+## Slide 4. How it works: multi-agent orchestration
 
-**Section: How it works.** A deterministic stage machine with probabilistic helpers.
+**Section: How it works.** A deterministic stage machine with probabilistic helpers: eight agents, three of them locked to rules.
 
-```
-kiosk voice -> consent -> name -> complaint -> follow-ups (max 5)
-            -> read-back/correct -> [red-flag gate] -> route -> token
-            -> civic offers while waiting -> doctor consult
-            -> prescription -> teach-back -> done
-```
+<!-- visual: orchestration -->
 
-- Plain code owns the stage order, red flags, follow-up order, number and duration parsing, and teach-back pass or fail.
-- Models only extract, phrase and translate. Each model call has a 4-second timeout and a rules fallback.
-- Every step writes a trace event: agent, action, provider, rules or LLM, latency. Staff can open it.
-- One container, one port. `docker compose up`, no keys needed.
+- Stages: consent, name, complaint, follow-ups (max 5), read-back and correct, red-flag gate, route, token, scheme and feedback offers while waiting, doctor consult, prescription, teach-back, done.
+- Models only extract, phrase and translate. Each model call has a 4-second timeout and a rules fallback. Triage disagreement goes to General Medicine with a review flag.
+- Every step writes a trace event (agent, action, provider, rules or LLM, latency) that staff can open. One container, one port: `docker compose up`, no keys needed.
 
-Notes: The trace panel is the visible proof that the multi-agent claim is real.
+Notes: The trace panel is the visible proof that the multi-agent claim is real. Compare with the 2026 Nature Medicine finding that consumer LLM triage under-triaged 52% of emergencies; that is why the stop is rules.
 
 ---
 
-## Slide 5. Multi-agent orchestration
-
-**Section: Orchestration.** Eight agents, three of them locked to rules.
-
-| Agent | Job | Decided by |
-|---|---|---|
-| IntakeAgent | Pull symptoms, duration, medicines from speech | Rules, plus an LLM when a key is set |
-| RedFlagGate | Emergency stop | **Rules only** |
-| FollowUpPlanner | Next question, max 5 | Rules |
-| TriageAgent | Choose 1 of 8 OPDs | Rules plus LLM; disagreement goes to General Medicine with a review flag |
-| SummaryAgent | One-screen English summary with evidence | Template, plus LLM wording |
-| InterpreterAgent | Consult captions and speech | Needs a key; otherwise template phrases |
-| TeachBackAgent | Check she understood the dose timing | **Rules only** |
-| CivicAgent | Eligibility and grievance completeness | Rules, plus LLM wording |
-
-- An LLM can add a red flag. It can never remove one.
-
-Notes: Compare with the 2026 Nature Medicine finding that consumer LLM triage under-triaged 52% of emergencies; that is why the stop is rules.
-
----
-
-## Slide 6. Safety
+## Slide 5. Safety and privacy
 
 **Section: Safety.** It does not diagnose. It does not prescribe.
 
@@ -103,7 +85,7 @@ Notes: Mention that the Tamil and Hindi wording still needs native-speaker and c
 
 ---
 
-## Slide 7. Who it is for
+## Slide 6. Who it is for
 
 **Section: Who it is for.**
 
@@ -113,13 +95,18 @@ Notes: Mention that the Tamil and Hindi wording still needs native-speaker and c
 - **First users in the pilot:** older Tamil speakers and Hindi-speaking migrants at one Tamil Nadu government hospital, plus the registration and OPD staff who supervise the lane.
 - **Existing rails it fits:** ABHA Scan & Share OPD tokens (a secondary report puts it above 23 crore tokens as of mid-2026), eSanjeevani, and the BHASHINI language stack.
 
+<!-- col -->
+<!-- visual: ageing -->
+
 Notes: Be explicit that we are not claiming national deployment. The first target is one hospital OPD.
 
 ---
 
-## Slide 8. What it depends on, and the risks
+## Slide 7. What it depends on, and the risks
 
 **Section: Dependencies and risks.**
+
+<!-- visual: fallbacks -->
 
 | Dependency | Used for | If it gets costly or stops | Fallback already built |
 |---|---|---|---|
@@ -136,24 +123,7 @@ Notes: The honest cost line: we have not measured cost per visit yet; the design
 
 ---
 
-## Slide 9. Differentiation
-
-**Section: Why this is different.**
-
-| Typical entry | OPD Setu |
-|---|---|
-| Interpreter or symptom chatbot: one step, one direction | The whole loop from gate to pharmacy |
-| An LLM decides urgency | Rules decide; the model can add a flag, never remove one |
-| Summary the doctor must trust | Summary with the patient's own recorded words behind each line (when recorded with a microphone) |
-| Answers questions | Finishes tasks: token, board call, grievance reference |
-| Needs keys to demo | `docker compose up`, no keys, scripted Tamil patient built in |
-| Black-box AI | Visible agent trace with provider, rules or LLM, latency |
-
-Notes: Two-way interpretation and teach-back exist in other entries too. We include them, but the headline is routing, the red-flag stop, evidence and finished paperwork.
-
----
-
-## Slide 10. Testing with real users
+## Slide 8. Testing with real users, and why this is different
 
 **Section: Traction.** Honest status: working prototype, no pilot yet.
 
@@ -166,15 +136,28 @@ Notes: Two-way interpretation and teach-back exist in other entries too. We incl
   - 30-phrase gold set for Tamil and Hindi medicine instructions
 - **Publish the results**, including failures, in the repository.
 
-Notes: Say plainly that these are planned, not done.
+<!-- col -->
+
+| Typical entry | OPD Setu |
+|---|---|
+| Interpreter or symptom chatbot: one step, one direction | The whole loop from gate to pharmacy |
+| An LLM decides urgency | Rules decide; the model can add a flag, never remove one |
+| Summary the doctor must trust | Summary with the patient's own recorded words behind each line (when recorded with a microphone) |
+| Answers questions | Finishes tasks: token, board call, grievance reference |
+| Needs keys to demo | `docker compose up`, no keys, scripted Tamil patient built in |
+| Black-box AI | Visible agent trace with provider, rules or LLM, latency |
+
+Notes: Say plainly that the validation steps are planned, not done. Two-way interpretation and teach-back exist in other entries too. We include them, but the headline is routing, the red-flag stop, evidence and finished paperwork.
 
 ---
 
-## Slide 11. Launch plan
+## Slide 9. Launch plan
 
 **Section: Launch plan.**
 
 **How we reach our first users:** patients need no app or download. They meet OPD Setu at the hospital token desk, where they already queue, and staff can guide them through their first visit. We reach the hospital through its superintendent and the state health department (Tamil Nadu NHM), starting with a medical college OPD that teaches and audits. Growth comes from one hospital proving completion and safety numbers, then the state rolling it out to other district OPDs.
+
+<!-- visual: timeline -->
 
 1. **Pilot (months 0-3):** one government-hospital OPD in Madurai or Chennai, General Medicine and ENT, a supervised kiosk lane at the token desk. Staff see every summary. Measure completion rate, corrections, red flags escalated, teach-back pass rate.
 2. **Expand (months 3-9):** add Hindi for migrant clinics in Chennai; a WhatsApp voice-note channel for pre-registration; native-language clinical review for all 8 OPDs.
@@ -185,7 +168,7 @@ Notes: Each stage gates on the previous stage's safety review. We do not scale a
 
 ---
 
-## Slide 12. Team and ask
+## Slide 10. Team, ask and sources
 
 **Section: Team and ask.**
 
@@ -199,13 +182,9 @@ Notes: Each stage gates on the previous stage's safety review. We do not scale a
 **Agents listen and propose. Rules decide. The doctor approves.**
 OPD Setu does not diagnose or prescribe. Research prototype, not a medical device.
 
-Notes: End on the three-sentence line and the one-command run.
+<!-- col -->
 
----
-
-## Slide 13. Sources
-
-**Section: Sources.** Key citations behind the numbers and the rules.
+**Sources** behind the numbers and the rules:
 
 | Used for | Source |
 |---|---|
@@ -220,4 +199,4 @@ Notes: End on the three-sentence line and the one-command run.
 
 Wait times, OPD volume, ABHA tokens and the rest: `docs/research/clinical_civic_evidence.md` in the repository.
 
-Notes: Every number on earlier slides is listed here or in the evidence file, with its URL.
+Notes: End on the three-sentence line and the one-command run. Every number on earlier slides is listed here or in the evidence file, with its URL.
