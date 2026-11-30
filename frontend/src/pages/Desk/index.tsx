@@ -169,7 +169,16 @@ export default function Desk() {
       const alert: Alert = { ...ev.data };
       setAlerts((p) => [alert, ...p]);
       if (sound) playAlarm();
-      api.getSession(alert.session_id).then((session) => setAlerts((p) => p.map((x) => (x === alert ? { ...x, session } : x))), () => undefined);
+      const same = (x: Alert) => x.session_id === alert.session_id && x.ts === alert.ts;
+      api.getSession(alert.session_id).then((session) => setAlerts((p) => p.map((x) => (same(x) ? { ...x, session } : x))), () => undefined);
+      // The public socket omits private fields (mobile, transcript); fetch them with the staff token.
+      api.listAlerts().then(
+        (full) => {
+          const f = full.find((x) => x.session_id === alert.session_id);
+          if (f) setAlerts((p) => p.map((x) => (same(x) ? { ...x, ...f, session: x.session } : x)));
+        },
+        () => undefined,
+      );
     } else if (ev.type === "grievance.created") {
       setGrievances((p) => [ev.data, ...(p ?? []).filter((g) => g.id !== ev.data.id)]);
     }

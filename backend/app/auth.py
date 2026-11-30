@@ -88,7 +88,10 @@ def require_staff(request: Request) -> None:
 
 def check_pin(request: Request, pin: str) -> None:
     """Constant-time PIN check with a small per-client lockout against guessing."""
-    client = request.client.host if request.client else "?"
+    # Behind a proxy (e.g. Railway) every visitor shares the proxy's address, so key on the
+    # first X-Forwarded-For hop when present; otherwise one guesser could lock everyone out.
+    fwd = request.headers.get("x-forwarded-for", "").split(",")[0].strip()
+    client = fwd or (request.client.host if request.client else "?")
     fails = _pin_fails[client]
     now = time.monotonic()
     while fails and now - fails[0] > _PIN_WINDOW_S:
