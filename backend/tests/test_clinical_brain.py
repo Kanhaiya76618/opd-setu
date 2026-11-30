@@ -261,7 +261,8 @@ ENGINE_KEYS = {
     "consent": {}, "ask_name": {}, "ask_complaint": {"name": "X"}, "readback": {"summary": "s"},
     "readback_what": {}, "corrected": {}, "sorry": {},
     "token_issued": {"token": "DN-012", "department": "Dental", "room": "Room 4", "room_no": "4"},
-    "emergency": {"ref": "EM-20261130-001"}, "consent_declined": {}, "stopped": {}, "waiting": {},
+    "emergency": {"counter": 2, "ref": "EM-20261130-001"}, "emergency_waitlist": {"ref": "EM-20261130-004"},
+    "consent_declined": {}, "stopped": {}, "waiting": {},
     "token_called": {"token": "DN-012", "department": "Dental", "room": "Room 4", "room_no": "4"},
     "announce_token": {"token_spoken": "D N 12", "department": "Dental", "room_no": "4"},
     "teachback_question": {}, "teachback_passed": {}, "teachback_doctor": {}, "done": {}, "in_consult": {},
@@ -272,7 +273,11 @@ def test_prompts_render_every_engine_key_and_raise_on_unknown() -> None:
     for key, values in ENGINE_KEYS.items():
         for lang in ("ta", "hi", "en"):
             assert prompts.render(key, lang, **values).strip(), (key, lang)
-    assert "Counter 1" in prompts.render("emergency", "en", ref="EM-20261130-001")
+    assert "Counter 2" in prompts.render("emergency", "en", counter=2, ref="EM-20261130-001")
+    for lang in ("ta", "hi", "en"):  # counter number and reference in every language
+        assert "2" in prompts.render("emergency", lang, counter=2, ref="EM-X")
+        assert "EM-X" in prompts.render("emergency_waitlist", lang, ref="EM-X")
+    assert "queue" not in prompts.render("emergency_waitlist", "en", ref="EM-X").lower()
     assert "diagnose" in prompts.render("consent", "en") and "prescribe" in prompts.render("consent", "en")
     assert "Room 4" in prompts.render("announce_token", "en", token_spoken="D N 12", department="Dental", room_no="4")
     with pytest.raises(KeyError):

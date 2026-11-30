@@ -64,6 +64,8 @@ class Settings(BaseModel):
     desk_pin: str = "2468"
     # DOCTOR_PINS "dr-meena:1234,dr-ravi:9999" overrides the seeded demo doctors' PINs.
     doctor_pins: dict[str, str] = {}
+    # EMERGENCY_COUNTERS: emergency counters 1..N (default 3).
+    emergency_counters: int = 3
     version: str = VERSION
     llm_timeout_s: float = LLM_TIMEOUT_S
     # Not env-configurable: fixed locations inside the image (and the repo for local dev).
@@ -85,6 +87,12 @@ class Settings(BaseModel):
 
         data_dir = (env.get("DATA_DIR") or "").strip() or "/data"
 
+        try:
+            counters = int((env.get("EMERGENCY_COUNTERS") or "3").strip())
+        except ValueError:
+            counters = 3
+        counters = max(1, min(counters, 50))
+
         return cls(
             sarvam_api_key=clean_key(env.get("SARVAM_API_KEY")),
             gemini_api_key=clean_key(env.get("GEMINI_API_KEY")),
@@ -94,6 +102,7 @@ class Settings(BaseModel):
             port=port,
             desk_pin=(env.get("DESK_PIN") or "").strip() or (env.get("STAFF_PIN") or "").strip() or "2468",
             doctor_pins=parse_doctor_pins(env.get("DOCTOR_PINS") or ""),
+            emergency_counters=counters,
         )
 
 

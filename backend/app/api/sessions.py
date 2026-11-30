@@ -5,7 +5,8 @@
                                            consent goes straight to the complaint) unless
                                            `demo: true` (scripted samples; intake.extra.demo,
                                            never linked); else 401 patient_login_required
-    GET  /api/sessions/{id}                -> Session
+    GET  /api/sessions/{id}                -> Session (emergency_counter / wait position as
+                                           of now, so a polling kiosk sees a reassignment)
     POST /api/sessions/{id}/utterance      UtteranceRequest -> TurnResult
     POST /api/sessions/{id}/audio          multipart file + turn -> {"clip_id"}  (after consent)
     GET  /api/clips/{clip_id}              -> audio bytes
@@ -62,7 +63,7 @@ async def create_session(request: Request, body: CreateSessionRequest) -> Sessio
 
 @router.get("/sessions/{session_id}", response_model=Session)
 async def get_session(session_id: str) -> Session:
-    return engine.get_session_or_404(session_id)
+    return engine.with_live_counter(engine.get_session_or_404(session_id))
 
 
 @router.post("/sessions/{session_id}/utterance", response_model=TurnResult)

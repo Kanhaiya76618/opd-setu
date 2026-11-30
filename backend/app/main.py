@@ -22,7 +22,7 @@ from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, Response
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from . import auth, db
-from .api import accounts, civic, consult, queue, sessions, speech, status, ws
+from .api import accounts, civic, consult, counters, queue, sessions, speech, status, ws
 from .config import Settings, get_settings
 from .errors import ApiError, KeyNotSet
 from .providers.base import ProviderError
@@ -128,6 +128,7 @@ def create_app(
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         path = db.init_db(settings.data_dir)
         auth.seed_doctors(settings.doctor_pins)
+        db.sync_counters(settings.emergency_counters)
         log.info("OPD Setu %s | database %s", settings.version, path)
         log.info("Providers: %s", registry.describe())
         if not any(registry.keys.values()):
@@ -161,7 +162,7 @@ def create_app(
     )
     _install_error_handlers(app)
 
-    for module in (status, accounts, sessions, queue, consult, civic, speech, ws):
+    for module in (status, accounts, sessions, queue, consult, counters, civic, speech, ws):
         app.include_router(module.router)
 
     _install_frontend(app, settings.frontend_dist)  # last: catch-all GET

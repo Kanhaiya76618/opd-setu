@@ -4,8 +4,10 @@ Plain code owns the flow; agents only extract, phrase and translate.
 
     consent -> name -> complaint -> followups (max 5) -> readback -> token -> civic/waiting
                                                                   -> consult -> teachback -> done
-    any red flag (rules) at any stage before the token  -> emergency (Counter 1, `redflag.alert`;
-                                                           never queued, no consent needed)
+    any red flag (rules) at any stage before the token  -> emergency: the lowest free emergency
+        counter (or, when all are busy, the FIFO waitlist with staff sent to the patient) is
+        allocated atomically, `redflag.alert` + `counter.updated`; never an OPD token, never
+        told to wait in a queue, no consent needed
 
 Per utterance (`handle_utterance`):
   1. record the turn (`intake.transcript_native`, `extra.clip_ids`, `extra.turns`);
@@ -49,7 +51,7 @@ from typing import Any, TypeVar
 from .. import db
 from ..agents import followup, redflags, summary, teachback, triage
 from ..agents import intake as intake_agent
-from ..clinical.departments import DEPARTMENTS, EMERGENCY_COUNTER
+from ..clinical.departments import DEPARTMENTS
 from ..clinical.followups import DANGER_IDS
 from ..errors import ApiError
 from ..models import (
@@ -159,12 +161,17 @@ TEXTS: dict[str, dict[str, str]] = {
         "number on the screen. Next time, the ABHA 'Scan & Share' QR code gets you a token faster.",
     },
     "emergency": {
-        "ta": "இதுக்கு உடனே கவனிப்பு தேவை. இப்பவே கவுண்டர் 1-க்கு போய் இந்த எண்ணைக் காட்டுங்க: {ref}. "
-        "உங்க விவரங்கள் ஏற்கனவே ஊழியர்களிடம் இருக்கு, எதையும் திரும்ப சொல்ல வேண்டாம்.",
-        "hi": "इसमें तुरंत देखभाल चाहिए। अभी काउंटर 1 पर जाइए और यह नंबर दिखाइए: {ref}। आपकी जानकारी "
-        "पहले से स्टाफ़ के पास है, आपको कुछ भी दोबारा बताने की ज़रूरत नहीं है।",
-        "en": "This needs urgent attention. Go to Counter 1 now and show this number: {ref}. Your "
-        "details are already with the staff, you do not need to repeat anything.",
+        "ta": "இப்பவே கவுண்டர் {counter}-க்கு போங்க. இந்த எண்ணைக் காட்டுங்க: {ref}. உங்க விவரங்கள் "
+        "ஏற்கனவே ஊழியர்களிடம் இருக்கு; எதையும் திரும்ப சொல்ல வேண்டாம்.",
+        "hi": "अभी काउंटर {counter} पर जाइए। यह नंबर दिखाइए: {ref}। आपकी जानकारी पहले से स्टाफ़ के पास "
+        "है; आपको कुछ भी दोबारा बताने की ज़रूरत नहीं है।",
+        "en": "Go to Counter {counter} now. Show this number {ref}. Your details are already with "
+        "the staff; you do not need to repeat anything.",
+    },
+    "emergency_waitlist": {
+        "ta": "இருக்கிற இடத்திலேயே இருங்க. அவசர சிகிச்சை ஊழியர்கள் இப்போ உங்ககிட்ட வர்றாங்க. உங்க எண் {ref}.",
+        "hi": "जहाँ हैं वहीं रहिए। इमरजेंसी स्टाफ़ अभी आपके पास आ रहा है। आपका नंबर {ref} है।",
+        "en": "Stay where you are. Emergency staff are coming to you now. Your number is {ref}.",
     },
     "consent_declined": {
         "ta": "பரவாயில்லை. எதையும் பதிவு செய்யவில்லை. பதிவு கவுண்டரில் ஊழியர்கள் உதவுவார்கள்.",
@@ -927,33 +934,52 @@ async def _issue_token(ctx: AgentContext, s: Session, fx: Effects) -> None:
         fx.publish("queue.updated", item)
 
 
+def emergency_destination(s: Session) -> str:
+    if s.emergency_counter is not None:
+        return f"Counter {s.emergency_counter}"
+    if s.emergency_wait_position is not None:
+        return f"waitlist #{s.emergency_wait_position}: send staff to the patient"
+    return "emergency staff"
+
+
+def emergency_prompt(s: Session) -> Prompt:
+    """Counter n when one is free; otherwise staff come to the patient. Never "wait in a queue"."""
+    if s.emergency_counter is not None:
+        return make_prompt("emergency", s.language, expects="none", counter=s.emergency_counter,
+                           ref=s.emergency_ref or "")
+    return make_prompt("emergency_waitlist", s.language, expects="none", ref=s.emergency_ref or "")
+
+
 async def _enter_emergency(
     ctx: AgentContext, s: Session, flags: list[RedFlag], fx: Effects
 ) -> None:
     sw = Stopwatch()
     s.stage = "emergency"
+    s.intake.extra.pop("current_question", None)
+    if fx.live:
+        # One SQLite write transaction: reference + lowest free counter, else the waitlist.
+        s.emergency_ref, s.emergency_counter, s.emergency_wait_position = db.allocate_emergency(
+            s.id, s.emergency_ref, utc_now_iso())
     s.triage = Triage(
         department="general",
         confidence=1.0,
         reasons=[f"Red flag: {f.label_en} (\"{f.matched}\")" for f in flags]
-        + [f"Emergency -> {EMERGENCY_COUNTER}; not queued"],
+        + [f"Emergency -> {emergency_destination(s)}; not queued"],
         decided_by="rules",
         needs_review=True,
         red_flags=flags,
     )
-    s.intake.extra.pop("current_question", None)
-    if fx.live and not s.emergency_ref:
-        s.emergency_ref = db.next_emergency_ref()
-    s.prompt = make_prompt("emergency", s.language, expects="none", ref=s.emergency_ref or "")
+    s.prompt = emergency_prompt(s)
     alert = redflag_alert(s)
     if fx.live:
         db.add_alert(alert)
         # The open hospital socket gets no phone number and no transcript; the desk loads
-        # the full card from GET /api/alerts (staff).
+        # the full card from GET /api/alerts (desk). The alarm sounds either way.
         fx.publish("redflag.alert", {k: v for k, v in alert.items()
                                      if k not in ("mobile_masked", "transcript_native")})
+        fx.publish("counter.updated", counters_event())
     ctx.trace("RedFlagGate", "emergency", ", ".join(f.code for f in flags),
-              f"{EMERGENCY_COUNTER} + redflag.alert (rules only)", "rules", "rules", sw.ms)
+              f"{emergency_destination(s)} + redflag.alert (rules only)", "rules", "rules", sw.ms)
 
 
 def redflag_alert(s: Session) -> dict[str, Any]:
@@ -970,7 +996,7 @@ def redflag_alert(s: Session) -> dict[str, Any]:
     card = {
         "what": ", ".join(f.label_en for f in flags) + (f" (said {said})" if said else ""),
         "since": since,
-        "who": f"{i.name or 'Unnamed'}, {age}, speaks {lang_name} -> send to {EMERGENCY_COUNTER}",
+        "who": f"{i.name or 'Unnamed'}, {age}, speaks {lang_name} -> {emergency_destination(s)}",
     }
     mobile_masked = None
     patient_id = i.extra.get("patient_id")
@@ -989,7 +1015,8 @@ def redflag_alert(s: Session) -> dict[str, Any]:
         "mobile_masked": mobile_masked,
         "red_flags": [f.model_dump() for f in flags],
         "card": card,
-        "counter": EMERGENCY_COUNTER,
+        "counter": s.emergency_counter,
+        "wait_position": s.emergency_wait_position,
         "transcript_native": list(i.transcript_native),
         "ts": utc_now_iso(),
         "ack_at": None,
@@ -1170,6 +1197,112 @@ def _flag_doctor(ctx: AgentContext, s: Session, result: TeachBack, fx: Effects) 
     ctx.trace(AGENT, "teachback_flag", f"attempt {result.attempts}",
               "needs pharmacist/doctor: " + (", ".join(result.mismatches) or "mismatch"),
               "rules", "rules", 0.0)
+
+
+# --------------------------------------------------------------------------- emergency counters
+
+_OCCUPANT_FIELDS = ("emergency_ref", "patient_name", "age", "mobile_masked", "card", "red_flags",
+                    "transcript_native")
+
+
+def counter_view(row: dict[str, Any], *, full: bool = False) -> dict[str, Any]:
+    """`GET /api/counters` item: the counter plus its occupant's handoff (from the stored alert)."""
+    alert = db.latest_alert(row["session_id"]) if row.get("session_id") else None
+    out: dict[str, Any] = {
+        "id": row["id"], "status": row["status"], "session_id": row.get("session_id"),
+        "assigned_at": row.get("assigned_at"),
+    }
+    for key in _OCCUPANT_FIELDS:
+        out[key] = (alert or {}).get(key, [] if key in ("red_flags", "transcript_native") else None)
+    if full:
+        for key in ("language", "ts", "ack_at"):
+            out[key] = (alert or {}).get(key)
+    return out
+
+
+def waitlist_view() -> list[dict[str, Any]]:
+    out = []
+    for row in db.list_waitlist():
+        s = db.get_session(row["session_id"])
+        out.append({"position": row["position"], "session_id": row["session_id"],
+                    "emergency_ref": row["emergency_ref"],
+                    "patient_name": s.intake.name if s else None, "since_ts": row["since_ts"]})
+    return out
+
+
+def counters_snapshot() -> dict[str, Any]:
+    """`GET /api/counters` (desk): {counters, waitlist}."""
+    return {"counters": [counter_view(r) for r in db.list_counters()], "waitlist": waitlist_view()}
+
+
+def counters_event() -> dict[str, Any]:
+    """`counter.updated` on the open socket: no phone numbers, no transcripts."""
+    counters = [{k: v for k, v in counter_view(r).items() if k not in ("mobile_masked", "transcript_native")}
+                for r in db.list_counters()]
+    return {"counters": counters, "waitlist_count": len(db.list_waitlist())}
+
+
+def counter_detail(counter_id: int) -> dict[str, Any]:
+    row = db.get_counter(counter_id)
+    if row is None:
+        raise ApiError(404, "not_found", f"No emergency counter {counter_id}")
+    return counter_view(row, full=True)
+
+
+def with_live_counter(s: Session) -> Session:
+    """Session with its current counter / waitlist position from the counters table.
+
+    The release path already saves the session; this keeps a polling kiosk right even if a
+    save raced (and shows the waitlist position moving up). Nothing changes once released."""
+    if s.stage != "emergency":
+        return s
+    counter, position = db.emergency_status(s.id)
+    if counter is None and position is None:
+        return s
+    if (counter, position) != (s.emergency_counter, s.emergency_wait_position):
+        s.emergency_counter, s.emergency_wait_position = counter, position
+        s.prompt = emergency_prompt(s)
+    return s
+
+
+async def _sync_emergency_session(session_id: str, fx: Effects) -> Session | None:
+    """Copy a session's counter / waitlist position into it (and its alert) under its lock."""
+    async with _lock_for(session_id):
+        s = db.get_session(session_id)
+        if s is None or s.stage != "emergency":
+            return s
+        counter, position = db.emergency_status(session_id)
+        if (counter, position) == (s.emergency_counter, s.emergency_wait_position):
+            return s
+        s.emergency_counter, s.emergency_wait_position = counter, position
+        s.prompt = emergency_prompt(s)
+        fx.save(s)
+        alert = redflag_alert(s)
+        db.update_alert(session_id, {"counter": counter, "wait_position": position, "card": alert["card"]})
+        return s
+
+
+async def release_counter(counter_id: int, *, registry: ProviderRegistry | None = None) -> dict[str, Any]:
+    """Desk frees a counter: its alert is acknowledged, the first waitlisted patient gets it."""
+    fx = Effects()
+    now = utc_now_iso()
+    result = db.release_counter(counter_id, now)
+    if result is None:
+        raise ApiError(404, "not_found", f"No emergency counter {counter_id}")
+    _row, released, assigned = result
+    if released:
+        db.ack_alert_if_open(released, now)
+    if assigned:
+        await _sync_emergency_session(assigned, fx)
+    for item in db.list_waitlist():  # everyone behind moves up one place
+        await _sync_emergency_session(item["session_id"], fx)
+    session = db.get_session(assigned or released or "") if (assigned or released) else None
+    ctx = AgentContext(session=session, providers=registry or get_registry())
+    ctx.trace("EmergencyDesk", "release", f"Counter {counter_id}",
+              f"freed{f' -> {assigned}' if assigned else ''}", "rules", "rules", 0.0)
+    fx.publish("counter.updated", counters_event())
+    row = db.get_counter(counter_id)
+    return counter_view(row or {**_row, "status": "free", "session_id": None, "assigned_at": None}, full=True)
 
 
 # --------------------------------------------------------------------------- evidence clips

@@ -4,7 +4,11 @@ Every message is `{"type": <HospitalEventType>, "data": {...}}`. Payload per typ
 
     queue.updated      QueueItem      (the item that was added or changed; clients may refetch /api/queue)
     token.called       QueueItem      (status "called"; the board announces it in ta/hi/en)
-    redflag.alert      {"session_id", "language", "patient_name", "red_flags": RedFlag[], "ts"}
+    redflag.alert      {"session_id", "emergency_ref", "language", "patient_name", "age",
+                        "red_flags": RedFlag[], "card": {what, since, who}, "counter": int | null,
+                        "wait_position": int | null, "ts", "ack_at"}  (no mobile, no transcript)
+    counter.updated    {"counters": [GET /api/counters item minus mobile_masked and
+                        transcript_native], "waitlist_count": int}
     grievance.created  Grievance
     trace              TraceEvent     (published automatically by orchestrator.trace)
 

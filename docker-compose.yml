@@ -16,6 +16,12 @@ services:
       OPENAI_API_KEY: ${OPENAI_API_KEY:-}
       LLM_PROVIDER: ${LLM_PROVIDER:-auto}
       DATA_DIR: ${DATA_DIR:-/data}
+      # Staff sign-in and emergency counters; empty = the built-in demo defaults
+      # (desk PIN 2468, seeded doctor PINs, 3 counters).
+      DESK_PIN: ${DESK_PIN:-}
+      STAFF_PIN: ${STAFF_PIN:-}
+      DOCTOR_PINS: ${DOCTOR_PINS:-}
+      EMERGENCY_COUNTERS: ${EMERGENCY_COUNTERS:-}
       # The container always listens on 8000 so the port mapping above stays valid,
       # even if a .env sets PORT for local (non-Docker) runs.
       PORT: "8000"

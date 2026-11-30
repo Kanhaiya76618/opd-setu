@@ -12,6 +12,9 @@ Tables:
 - patients, patient_tokens   mobile sign-in (no OTP)
 - doctors    (id slug, name, department, pin_salt, pin_hash, created_at): seeded demo doctors
 - staff_tokens (token, created_at, expires_at, role doctor|desk, doctor_id)
+- sequences  ((day, name) PK, value): per-day numbers such as emergency references
+- counters   (id 1..N, status free|busy, session_id, assigned_at): emergency counters
+- emergency_waitlist (seq autoincrement = FIFO order, session_id UNIQUE, emergency_ref, since_ts)
 
 One process-wide connection guarded by a lock: calls are short and local, so they are
 safe to make from async handlers. `init_db()` is called by the app lifespan (and by tests
@@ -111,11 +114,25 @@ CREATE TABLE IF NOT EXISTS doctors (
     pin_hash    TEXT NOT NULL,
     created_at  TEXT NOT NULL
 );
-CREATE TABLE IF NOT EXISTS counters (
+CREATE TABLE IF NOT EXISTS sequences (
     day    TEXT NOT NULL,
     name   TEXT NOT NULL,
     value  INTEGER NOT NULL,
     PRIMARY KEY (day, name)
+);
+CREATE TABLE IF NOT EXISTS counters (
+    id           INTEGER PRIMARY KEY,
+    status       TEXT NOT NULL DEFAULT 'free',
+    session_id   TEXT,
+    assigned_at  TEXT
+);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_counters_session ON counters(session_id)
+    WHERE session_id IS NOT NULL;
+CREATE TABLE IF NOT EXISTS emergency_waitlist (
+    seq            INTEGER PRIMARY KEY AUTOINCREMENT,
+    session_id     TEXT NOT NULL UNIQUE,
+    emergency_ref  TEXT,
+    since_ts       TEXT NOT NULL
 );
 """
 
@@ -127,6 +144,8 @@ _ADDED_COLUMNS = [
     ("staff_tokens", "role", "TEXT"),  # NULL on tokens from the old shared PIN = desk
     ("staff_tokens", "doctor_id", "TEXT"),
 ]
+
+DEFAULT_COUNTERS = 3
 
 IST = timezone(timedelta(hours=5, minutes=30))  # hospital clock; India has no DST
 
@@ -182,6 +201,8 @@ def init_db(data_dir: Path | None = None) -> Path:
         _migrate(conn)
         conn.executescript(_SCHEMA)
         _add_columns(conn)
+        if conn.execute("SELECT COUNT(*) FROM counters").fetchone()[0] == 0:
+            _sync_counters(conn, DEFAULT_COUNTERS)
         _conn, _db_path = conn, path
     return path
 
@@ -192,6 +213,17 @@ def _migrate(conn: sqlite3.Connection) -> None:
     if cols and "day" not in cols:
         log.warning("Upgrading the queue table to per-day tokens (old queue rows dropped)")
         conn.execute("DROP TABLE queue")
+    # Before 30 Nov evening `counters` held per-day sequences (day, name, value); that table is
+    # now `sequences` and `counters` holds the emergency counters.
+    cols = [r[1] for r in conn.execute("PRAGMA table_info(counters)").fetchall()]
+    if cols and "name" in cols:
+        has_sequences = conn.execute(
+            "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'sequences'").fetchone()
+        if has_sequences:
+            conn.execute("DROP TABLE counters")
+        else:
+            log.warning("Renaming the old per-day counters table to sequences")
+            conn.execute("ALTER TABLE counters RENAME TO sequences")
 
 
 def _add_columns(conn: sqlite3.Connection) -> None:
@@ -497,6 +529,34 @@ def list_alerts(limit: int = 50) -> list[dict[str, Any]]:
     return [json.loads(r["data"]) for r in rows]
 
 
+def latest_alert(session_id: str) -> dict[str, Any] | None:
+    with connection() as conn:
+        row = conn.execute("SELECT data FROM alerts WHERE session_id = ? ORDER BY id DESC LIMIT 1",
+                           (session_id,)).fetchone()
+    return json.loads(row["data"]) if row else None
+
+
+def update_alert(session_id: str, changes: dict[str, Any]) -> dict[str, Any] | None:
+    """Merge `changes` into a session's latest alert payload (e.g. its new counter)."""
+    with connection() as conn:
+        row = conn.execute("SELECT id, data FROM alerts WHERE session_id = ? ORDER BY id DESC LIMIT 1",
+                           (session_id,)).fetchone()
+        if row is None:
+            return None
+        payload = {**json.loads(row["data"]), **changes}
+        conn.execute("UPDATE alerts SET data = ? WHERE id = ?", (json.dumps(payload, ensure_ascii=False), row["id"]))
+    return payload
+
+
+def ack_alert_if_open(session_id: str, ack_at: str) -> dict[str, Any] | None:
+    """Acknowledge a session's latest alert unless it already is."""
+    with _lock:
+        alert = latest_alert(session_id)
+        if alert is None or alert.get("ack_at"):
+            return alert
+        return ack_alert(session_id, ack_at)
+
+
 def ack_alert(session_id: str, ack_at: str) -> dict[str, Any] | None:
     """Mark the latest alert of a session acknowledged; returns the updated payload."""
     with connection() as conn:
@@ -512,26 +572,164 @@ def ack_alert(session_id: str, ack_at: str) -> dict[str, Any] | None:
     return payload
 
 
-# --------------------------------------------------------------------------- counters
+# --------------------------------------------------------------------------- sequences
+
+
+def _next_sequence(conn: sqlite3.Connection, name: str, day: str) -> int:
+    conn.execute(
+        "INSERT INTO sequences (day, name, value) VALUES (?, ?, 1)"
+        " ON CONFLICT(day, name) DO UPDATE SET value = value + 1",
+        (day, name),
+    )
+    row = conn.execute("SELECT value FROM sequences WHERE day = ? AND name = ?", (day, name)).fetchone()
+    return int(row["value"])
 
 
 def next_counter(name: str, day: str | None = None) -> int:
-    """Atomic per-day counter (e.g. emergency references): 1, 2, 3, ..."""
-    day = day or today()
+    """Atomic per-day sequence (e.g. emergency references): 1, 2, 3, ..."""
     with connection() as conn:
-        conn.execute(
-            "INSERT INTO counters (day, name, value) VALUES (?, ?, 1)"
-            " ON CONFLICT(day, name) DO UPDATE SET value = value + 1",
-            (day, name),
-        )
-        row = conn.execute("SELECT value FROM counters WHERE day = ? AND name = ?", (day, name)).fetchone()
-    return int(row["value"])
+        return _next_sequence(conn, name, day or today())
+
+
+def _emergency_ref(conn: sqlite3.Connection) -> str:
+    day = today()
+    return f"EM-{day.replace('-', '')}-{_next_sequence(conn, 'emergency', day):03d}"
 
 
 def next_emergency_ref() -> str:
     """EM-20261130-007: hospital date (IST) + that day's emergency number."""
-    day = today()
-    return f"EM-{day.replace('-', '')}-{next_counter('emergency', day):03d}"
+    with connection() as conn:
+        return _emergency_ref(conn)
+
+
+# --------------------------------------------------------------------------- emergency counters
+#
+# Allocation and release each run in ONE SQLite write transaction (`BEGIN IMMEDIATE`) while
+# holding the process-wide connection lock, so two red flags can never get the same counter
+# (threads share the lock; other processes wait on SQLite's write lock).
+
+
+@contextmanager
+def _immediate() -> Iterator[sqlite3.Connection]:
+    """`BEGIN IMMEDIATE` ... `COMMIT` (or `ROLLBACK`) on the shared connection, under the lock."""
+    with connection() as conn:
+        conn.execute("BEGIN IMMEDIATE")
+        try:
+            yield conn
+        except BaseException:
+            conn.execute("ROLLBACK")
+            raise
+        conn.execute("COMMIT")
+
+
+_counter_limit = DEFAULT_COUNTERS
+
+
+def _sync_counters(conn: sqlite3.Connection, n: int) -> None:
+    global _counter_limit
+    _counter_limit = n
+    conn.executemany("INSERT OR IGNORE INTO counters (id, status) VALUES (?, 'free')",
+                     [(i,) for i in range(1, n + 1)])
+    # Counters above N go away once free (a busy one is removed when it is released).
+    conn.execute("DELETE FROM counters WHERE id > ? AND status = 'free'", (n,))
+
+
+def sync_counters(n: int) -> None:
+    """Create emergency counters 1..n (EMERGENCY_COUNTERS) on startup; keeps busy ones."""
+    with _immediate() as conn:
+        _sync_counters(conn, max(1, n))
+    log.info("Emergency counters: 1..%d", n)
+
+
+def _wait_position(conn: sqlite3.Connection, session_id: str) -> int | None:
+    row = conn.execute("SELECT seq FROM emergency_waitlist WHERE session_id = ?", (session_id,)).fetchone()
+    if row is None:
+        return None
+    return int(conn.execute("SELECT COUNT(*) FROM emergency_waitlist WHERE seq <= ?",
+                            (row["seq"],)).fetchone()[0])
+
+
+def allocate_emergency(session_id: str, emergency_ref: str | None, now: str) -> tuple[str, int | None, int | None]:
+    """Give a red-flag session its reference and the lowest free counter, atomically.
+
+    Returns (emergency_ref, counter, wait_position): exactly one of counter / wait_position is
+    set. With every counter busy the session joins the FIFO waitlist. Idempotent per session.
+    """
+    with _immediate() as conn:
+        ref = emergency_ref or _emergency_ref(conn)
+        row = conn.execute("SELECT id FROM counters WHERE session_id = ?", (session_id,)).fetchone()
+        if row is not None:
+            return ref, int(row["id"]), None
+        position = _wait_position(conn, session_id)
+        if position is not None:
+            return ref, None, position
+        row = conn.execute(
+            "SELECT id FROM counters WHERE status = 'free' AND id <= ? ORDER BY id LIMIT 1",
+            (_counter_limit,),
+        ).fetchone()
+        if row is not None:
+            conn.execute("UPDATE counters SET status = 'busy', session_id = ?, assigned_at = ? WHERE id = ?",
+                         (session_id, now, row["id"]))
+            return ref, int(row["id"]), None
+        conn.execute("INSERT INTO emergency_waitlist (session_id, emergency_ref, since_ts) VALUES (?, ?, ?)",
+                     (session_id, ref, now))
+        return ref, None, _wait_position(conn, session_id)
+
+
+def release_counter(counter_id: int, now: str) -> tuple[dict[str, Any], str | None, str | None] | None:
+    """Free a counter and, in the same transaction, give it to the first waitlisted session.
+
+    Returns (counter row, released session_id, newly assigned session_id) or None when there
+    is no such counter.
+    """
+    with _immediate() as conn:
+        row = conn.execute("SELECT * FROM counters WHERE id = ?", (counter_id,)).fetchone()
+        if row is None:
+            return None
+        released = row["session_id"]
+        assigned: str | None = None
+        if counter_id > _counter_limit:  # removed from EMERGENCY_COUNTERS: retire it
+            conn.execute("DELETE FROM counters WHERE id = ?", (counter_id,))
+            return {"id": counter_id, "status": "free", "session_id": None, "assigned_at": None}, released, None
+        head = conn.execute("SELECT seq, session_id FROM emergency_waitlist ORDER BY seq LIMIT 1").fetchone()
+        if head is not None:
+            assigned = head["session_id"]
+            conn.execute("DELETE FROM emergency_waitlist WHERE seq = ?", (head["seq"],))
+            conn.execute("UPDATE counters SET status = 'busy', session_id = ?, assigned_at = ? WHERE id = ?",
+                         (assigned, now, counter_id))
+        else:
+            conn.execute("UPDATE counters SET status = 'free', session_id = NULL, assigned_at = NULL WHERE id = ?",
+                         (counter_id,))
+        out = conn.execute("SELECT * FROM counters WHERE id = ?", (counter_id,)).fetchone()
+        return dict(out), released, assigned
+
+
+def list_counters() -> list[dict[str, Any]]:
+    with connection() as conn:
+        rows = conn.execute("SELECT * FROM counters ORDER BY id").fetchall()
+    return [dict(r) for r in rows]
+
+
+def get_counter(counter_id: int) -> dict[str, Any] | None:
+    with connection() as conn:
+        row = conn.execute("SELECT * FROM counters WHERE id = ?", (counter_id,)).fetchone()
+    return dict(row) if row else None
+
+
+def list_waitlist() -> list[dict[str, Any]]:
+    """FIFO emergency waitlist with 1-based `position`."""
+    with connection() as conn:
+        rows = conn.execute("SELECT * FROM emergency_waitlist ORDER BY seq").fetchall()
+    return [{**dict(r), "position": i} for i, r in enumerate(rows, start=1)]
+
+
+def emergency_status(session_id: str) -> tuple[int | None, int | None]:
+    """(counter, wait_position) this session holds right now; (None, None) once released."""
+    with connection() as conn:
+        row = conn.execute("SELECT id FROM counters WHERE session_id = ?", (session_id,)).fetchone()
+        if row is not None:
+            return int(row["id"]), None
+        return None, _wait_position(conn, session_id)
 
 
 # --------------------------------------------------------------------------- patients & tokens

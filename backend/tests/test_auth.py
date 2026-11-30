@@ -24,6 +24,9 @@ DESK_ONLY = [
     ("post", "/api/alerts/{sid}/ack", None),
     ("get", "/api/civic/grievances", None),
     ("get", "/api/trace", None),
+    ("get", "/api/counters", None),
+    ("get", "/api/counters/1", None),
+    ("post", "/api/counters/1/release", None),
 ]
 DEMO = {"demo": True, "language": "en"}
 
@@ -188,14 +191,16 @@ def test_emergency_ref_alert_and_ack(guest_client: TestClient) -> None:
     token = login(guest_client)["token"]
     h = {"X-Patient-Token": token}
     refs = []
-    for _ in range(2):
+    for n in (1, 2):
         sid = guest_client.post("/api/sessions", json={"language": "hi"}, headers=h).json()["id"]
         with guest_client.websocket_connect("/ws/hospital") as ws:
             s = say(guest_client, sid, "मुझे सीने में दर्द है")
             msg = next(m for m in (ws.receive_json() for _ in range(30)) if m["type"] == "redflag.alert")
         assert s["stage"] == "emergency"
         assert re.fullmatch(r"EM-\d{8}-\d{3}", s["emergency_ref"])
-        assert s["emergency_ref"] in s["prompt"]["text_native"] and "Counter 1" in s["prompt"]["text_en"]
+        assert s["emergency_ref"] in s["prompt"]["text_native"] and f"Counter {n}" in s["prompt"]["text_en"]
+        assert s["emergency_counter"] == n and s["emergency_wait_position"] is None
+        assert msg["data"]["counter"] == n
         assert "do not need to repeat" in s["prompt"]["text_en"]
         assert msg["data"]["emergency_ref"] == s["emergency_ref"]
         assert "mobile_masked" not in msg["data"] and "9876543210" not in str(msg)

@@ -7,7 +7,8 @@ before any patient use. No LLM is needed for any of these.
 `render(key, lang, **values)` fills a `str.format` template and raises `KeyError` for an
 unknown key (the engine then uses its own fallback text). Keys used by the engine:
 consent, ask_name, ask_complaint{name}, readback{summary}, readback_what, corrected, sorry,
-token_issued{token,department,room,room_no}, emergency, consent_declined, stopped, waiting,
+token_issued{token,department,room,room_no}, emergency{counter,ref}, emergency_waitlist{ref},
+consent_declined, stopped, waiting,
 token_called, announce_token{token_spoken,department,room_no}, teachback_question,
 teachback_passed, teachback_doctor, done, in_consult. Follow-up ids from `followups.py` and
 the civic / teach-back fragments are also here.
@@ -74,7 +75,8 @@ PROMPTS: dict[str, dict[Language, str]] = {
     "sorry": {"en": "Sorry, I did not catch that.", "ta": "மன்னிக்கணும், சரியா கேட்கலை.", "hi": "माफ़ कीजिए, ठीक से समझ नहीं आया।"},
     # ---------------------------------------------------------------- token / emergency / waiting
     "token_issued": {"en": "Your token is {token}. Please go to {department}, Room {room_no}.", "ta": "உங்க டோக்கன் {token}. {department}, அறை {room_no}-க்கு போங்க.", "hi": "आपका टोकन {token} है। {department}, कमरा {room_no} में जाइए।"},
-    "emergency": {"en": "This needs urgent attention. Go to Counter 1 now and show this number: {ref}. Your details are already with the staff, you do not need to repeat anything.", "ta": "இதுக்கு உடனே கவனிப்பு தேவை. இப்பவே கவுண்டர் 1-க்கு போய் இந்த எண்ணைக் காட்டுங்க: {ref}. உங்க விவரங்கள் ஏற்கனவே ஊழியர்களிடம் இருக்கு, எதையும் திரும்ப சொல்ல வேண்டாம்.", "hi": "इसमें तुरंत देखभाल चाहिए। अभी काउंटर 1 पर जाइए और यह नंबर दिखाइए: {ref}। आपकी जानकारी पहले से स्टाफ़ के पास है, आपको कुछ भी दोबारा बताने की ज़रूरत नहीं है।"},
+    "emergency": {"en": "Go to Counter {counter} now. Show this number {ref}. Your details are already with the staff; you do not need to repeat anything.", "ta": "இப்பவே கவுண்டர் {counter}-க்கு போங்க. இந்த எண்ணைக் காட்டுங்க: {ref}. உங்க விவரங்கள் ஏற்கனவே ஊழியர்களிடம் இருக்கு; எதையும் திரும்ப சொல்ல வேண்டாம்.", "hi": "अभी काउंटर {counter} पर जाइए। यह नंबर दिखाइए: {ref}। आपकी जानकारी पहले से स्टाफ़ के पास है; आपको कुछ भी दोबारा बताने की ज़रूरत नहीं है।"},
+    "emergency_waitlist": {"en": "Stay where you are. Emergency staff are coming to you now. Your number is {ref}.", "ta": "இருக்கிற இடத்திலேயே இருங்க. அவசர சிகிச்சை ஊழியர்கள் இப்போ உங்ககிட்ட வர்றாங்க. உங்க எண் {ref}.", "hi": "जहाँ हैं वहीं रहिए। इमरजेंसी स्टाफ़ अभी आपके पास आ रहा है। आपका नंबर {ref} है।"},
     "emergency_suicide": {"en": "You are not alone. Staff are coming now. You can also call Tele-MANAS 14416, free, any time.", "ta": "நீங்க தனியா இல்லை. ஊழியர்கள் இப்போ வர்றாங்க. டெலி-மனஸ் 14416-க்கு இலவசமா எப்போ வேணும்னாலும் கூப்பிடலாம்.", "hi": "आप अकेले नहीं हैं। स्टाफ़ अभी आ रहा है। आप टेली-मानस 14416 पर मुफ़्त, कभी भी कॉल कर सकते हैं।"},
     "consent_declined": {"en": "Okay. Nothing was saved. Please go to the registration counter.", "ta": "சரி. எதுவும் சேமிக்கலை. பதிவு கவுண்டருக்கு போங்க.", "hi": "ठीक है। कुछ भी सहेजा नहीं गया। पंजीकरण काउंटर पर जाइए।"},
     "stopped": {"en": "Stopped. Your answers were deleted.", "ta": "நிறுத்திட்டோம். உங்க பதில்கள் அழிக்கப்பட்டது.", "hi": "रोक दिया। आपके जवाब मिटा दिए गए।"},

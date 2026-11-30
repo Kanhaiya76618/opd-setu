@@ -156,7 +156,9 @@ class Session(BaseModel):
     plan: list[PlanItem] = Field(default_factory=list)
     instructions_native: str | None = None
     teachback: TeachBack | None = None
-    emergency_ref: str | None = None  # "EM-20261130-007" once a red flag sends them to Counter 1
+    emergency_ref: str | None = None  # "EM-20261130-007" once a red flag is raised
+    emergency_counter: int | None = None  # emergency counter 1..N assigned to this patient
+    emergency_wait_position: int | None = None  # 1-based, while every counter is busy
     approved_by: ApprovedBy | None = None  # doctor who submitted the plan
     created_at: str = Field(default_factory=utc_now_iso)
     updated_at: str = Field(default_factory=utc_now_iso)
@@ -369,7 +371,7 @@ class Sample(BaseModel):
 
 
 HospitalEventType = Literal[
-    "queue.updated", "token.called", "redflag.alert", "grievance.created", "trace"
+    "queue.updated", "token.called", "redflag.alert", "grievance.created", "trace", "counter.updated"
 ]
 
 

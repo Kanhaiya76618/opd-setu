@@ -92,7 +92,13 @@ frontend/
 
 All JSON. Errors: `{"error": "<code>", "message": "..."}`; missing key → HTTP 503 `{"error":"key_not_set","service":"translate"}`.
 
-**Auth (30 Nov).** Patients: mobile number + name, no OTP and no Aadhaar, ever; header `X-Patient-Token` (30 days). Staff: shared PIN (`STAFF_PIN`, default `2468`); header `X-Staff-Token` (12 h). Routes marked **[staff]** return 401 `{"error":"staff_login_required"}` without a valid staff token. Everything else stays open (kiosk guests, samples and judges need no login).
+**Auth (30 Nov).** Patients: mobile number + name, no OTP and no Aadhaar, ever; header `X-Patient-Token` (30 days). A real patient session needs that token; only labelled demo sessions (`"demo": true`, the scripted samples) run without it.
+
+**Staff roles (30 Nov, evening).** The AI is never the doctor: doctors are real hospital staff who sign in by name and department with their own PIN. Header `X-Staff-Token` (12 h) carries the role:
+- **doctor**: seeded demo doctors, one per department (ids are stable slugs): `dr-meena` Dr. Meena Raman, general, 1111 · `dr-arjun` Dr. Arjun Pillai, paeds, 2222 · `dr-farah` Dr. Farah Khan, ent, 3333 · `dr-ravi` Dr. Ravi Kumar, dental, 4444 · `dr-lakshmi` Dr. Lakshmi Iyer, eye, 5555 · `dr-sanjay` Dr. Sanjay Gupta, derm, 6666 · `dr-anita` Dr. Anita Das, ortho, 7777 · `dr-priya` Dr. Priya Nair, obg, 8888. Created on first start when the `doctors` table is empty; PINs are stored only as salted PBKDF2-SHA256 hashes. `DOCTOR_PINS=dr-meena:1234,dr-ravi:9999` overrides them (applied on every start).
+- **desk**: `DESK_PIN` (else the older `STAFF_PIN`, default `2468`). A login body without `role` is a desk login, as before.
+
+Route marks: **[doctor]** = doctor token AND the patient's triage department equals the doctor's own (403 `{"error":"doctor_only"}` for a desk token, 403 `{"error":"wrong_department"}` otherwise). **[desk]** = desk token (403 `{"error":"desk_only"}` for a doctor token). Missing or invalid token on either: 401 `{"error":"staff_login_required"}`. Wrong PIN: 401 `invalid_pin`; repeated failures per visitor (first `X-Forwarded-For` hop): 429 `rate_limited`. Everything else stays open (samples and the public board need no login).
 
 | Method & path | Body → Response |
 |---|---|
@@ -101,27 +107,34 @@ All JSON. Errors: `{"error": "<code>", "message": "..."}`; missing key → HTTP 
 | `POST /api/patients/login` | `{"mobile":"9876543210"\|"+919876543210","name":str}` → `{"patient": Patient, "token": str}`; same mobile = same patient; 422 `invalid_mobile` |
 | `GET /api/patients/me` | header `X-Patient-Token` → `{"patient": Patient, "visits": Visit[]}` newest first; 401 `patient_login_required` |
 | `POST /api/patients/logout` | header `X-Patient-Token`, no body → `{"ok": true}` |
-| `POST /api/staff/login` | `{"pin": str}` → `{"token", "expires_at"}`; wrong PIN → 401 `invalid_pin` (429 after repeated failures) |
-| `POST /api/sessions` | `{"language":"ta"\|"hi"\|"en","channel":"kiosk"}` → `Session`. With a valid `X-Patient-Token`: linked to the patient, `intake.name` filled, consent goes straight to `complaint` |
-| `GET /api/sessions/{id}` | → `Session` |
+| `GET /api/staff/doctors` | open → `[{"id","name","department","department_name","room"}]` (never a PIN) |
+| `POST /api/staff/login` | `{"role":"doctor","doctor_id":"dr-ravi","pin":"4444"}` or `{"role":"desk","pin":"2468"}` (no `role` = desk) → `{"token","expires_at","role":"doctor"\|"desk","doctor"?: Doctor}`; wrong PIN → 401 `invalid_pin` (429 after repeated failures) |
+| `GET /api/staff/me` | header `X-Staff-Token` → `{"role","doctor"?: Doctor}`; 401 `staff_login_required` |
+| `POST /api/sessions` | `{"language":"ta"\|"hi"\|"en","channel":"kiosk","demo"?: bool}` → `Session`. Needs a valid `X-Patient-Token` (linked to the patient, `intake.name` filled, consent goes straight to `complaint`) unless `"demo": true` (scripted samples: `intake.extra.demo = true`, never linked to a patient); otherwise 401 `patient_login_required` |
+| `GET /api/sessions/{id}` | → `Session` (current `emergency_counter` / `emergency_wait_position`, so a polling kiosk picks up a reassignment) |
 | `POST /api/sessions/{id}/utterance` | `{"text":str, "source":"browser_stt"\|"server_stt"\|"typed"\|"sample", "confidence"?: 0..1}` → `TurnResult` (confidence < 0.6 makes a danger-question answer "unclear") |
 | `POST /api/stt` | multipart `file`, `language` → `{"text":str,"provider":"sarvam"}` or 503 key_not_set |
 | `POST /api/tts` | `{"text":str,"language":"ta"\|"hi"\|"en"}` → `audio/wav` or 503 key_not_set |
-| `GET /api/queue?department=dental` | → `QueueItem[]` (all departments if omitted; `patient_name` is initials, "A. D.", and `summary_en` is null, unless `X-Staff-Token`) |
-| `POST /api/queue/{token}/call` **[staff]** | → `QueueItem` (status `called`; emits `token.called`) |
-| `GET /api/patients/{session_id}/summary` **[staff]** | → `DoctorSummary` |
-| `POST /api/consult/{session_id}/interpret` **[staff]** | `{"text":str,"from_lang":"ta"\|"hi"\|"en","to_lang":...}` → `{"text":str,"provider":str}` or 503 |
-| `POST /api/consult/{session_id}/plan` **[staff]** | `{"items": PlanItem[]}` → `{"instructions_native":str,"instructions_en":str}`; moves session to `teachback` |
+| `GET /api/queue?department=dental` | → `QueueItem[]` today. Doctor token: only the doctor's department (`department` ignored), full names and summaries. Desk token: all departments (or `department`), in full. No token: the public board, `patient_name` as initials ("A. D.") and `summary_en` null |
+| `POST /api/queue/{token}/call` **[doctor]** | → `QueueItem` (status `called`; emits `token.called`); 404 if not in today's queue |
+| `GET /api/patients/{session_id}/summary` **[doctor]** | → `DoctorSummary` |
+| `POST /api/consult/{session_id}/interpret` **[doctor]** | `{"text":str,"from_lang":"ta"\|"hi"\|"en","to_lang":...}` → `{"text":str,"provider":str}` or 503 |
+| `POST /api/consult/{session_id}/plan` **[doctor]** | `{"items": PlanItem[]}` → `{"instructions_native":str,"instructions_en":str,"approved_by":{"id","name"}}`; moves session to `teachback` and sets `Session.approved_by` |
 | `POST /api/civic/eligibility` | `{"session_id":str?, "answers":{...}}` → `EligibilityResult` |
 | `POST /api/civic/grievance` | `{"session_id":str?, "text":str, "language":...}` → `Grievance` |
-| `GET /api/civic/grievances` **[staff]** | → `Grievance[]` |
-| `GET /api/trace?session_id=` | → `TraceEvent[]` (without `session_id`: **[staff]**) |
-| `GET /api/alerts` **[staff]** | → alert payloads, newest first (see `redflag.alert` below, plus `mobile_masked`, `transcript_native`, `ack_at`) |
-| `POST /api/alerts/{session_id}/ack` **[staff]** | → that alert with `ack_at` set |
+| `GET /api/civic/grievances` **[desk]** | → `Grievance[]` |
+| `GET /api/trace?session_id=` | → `TraceEvent[]` (without `session_id`: **[desk]**) |
+| `GET /api/alerts` **[desk]** | → alert payloads, newest first (see `redflag.alert` below, plus `mobile_masked`, `transcript_native`, `ack_at`) |
+| `POST /api/alerts/{session_id}/ack` **[desk]** | → that alert with `ack_at` set |
+| `GET /api/counters` **[desk]** | → `{"counters": Counter[], "waitlist": [{"position","session_id","emergency_ref","patient_name","since_ts"}]}` (waitlist FIFO, position 1 = next) |
+| `GET /api/counters/{id}` **[desk]** | → `Counter` with its occupant's full handoff (also `language`, `ts`, `ack_at`); 404 for an unknown counter |
+| `POST /api/counters/{id}/release` **[desk]** | → that `Counter` after release: the occupant's alert is acknowledged (if not already), then in the same transaction the first waitlisted session gets this counter, its session and prompt ("Go to Counter {n} now…") are updated; emits `counter.updated` |
 | `POST /api/sessions/{id}/audio` | multipart `file` (webm/ogg/wav), `turn` (int) → `{"clip_id":str}`; stored under DATA_DIR/clips |
 | `GET /api/clips/{clip_id}` | → audio bytes |
 | `GET /api/samples` | → `[{"id","language","label","utterances":[str]}]` scripted demo patients (works with no mic) |
-| `WS /ws/hospital` | server → `{"type":"queue.updated"\|"token.called"\|"redflag.alert"\|"grievance.created"\|"trace", "data":{...}}` |
+| `WS /ws/hospital` | server → `{"type":"queue.updated"\|"token.called"\|"redflag.alert"\|"grievance.created"\|"trace"\|"counter.updated", "data":{...}}` |
+
+**Emergency counters (30 Nov, evening).** `EMERGENCY_COUNTERS` (default 3) gives counters 1..N in the `counters` table (`id, status free|busy, session_id, assigned_at`), created or synced on startup. When a red flag is raised (where `emergency_ref` is assigned), ONE SQLite write transaction (`BEGIN IMMEDIATE`, under the process-wide connection lock in `db.py`) assigns the reference, picks the lowest-numbered free counter and marks it busy for the session; if none is free the session joins the `emergency_waitlist` table (FIFO) in the same transaction. So concurrent red flags never share a counter. The desk alarm (`redflag.alert`) is raised either way. The patient is never told to wait in a queue: with a counter the prompt is "Go to Counter {n} now. Show this number {ref}. Your details are already with the staff; you do not need to repeat anything."; on the waitlist it is "Stay where you are. Emergency staff are coming to you now. Your number is {ref}." (ta/hi/en in `clinical/prompts.py`). Every change emits `counter.updated`.
 
 ## 6. Data models (Pydantic, mirrored in `frontend/src/lib/api.ts`)
 
@@ -143,11 +156,16 @@ PlanItem { medicine, dose, morning: bool, noon: bool, night: bool, food: "before
 TeachBack{ passed: bool, attempts: number, mismatches: string[] }
 Session  { id, language, stage, prompt: Prompt, intake: Intake, triage?: Triage, token?: Token,
            plan: PlanItem[], instructions_native?, teachback?: TeachBack, emergency_ref?: "EM-20261130-007",
+           emergency_counter?: number, emergency_wait_position?: number, approved_by?: {id, name},
            created_at, updated_at }
 TurnResult { session: Session, transcript: string, trace: TraceEvent[] }
 Patient  { id, name?, mobile_masked: "******3210", created_at }       (the full number is stored, never returned)
 Visit    { session_id, created_at, stage, department?, token?, room?, red_flags: RedFlag[], emergency_ref?,
-           summary_en?, instructions_native?, instructions_en?, teachback_passed?: bool }
+           summary_en?, instructions_native?, instructions_en?, teachback_passed?: bool, approved_by_name? }
+Doctor   { id: "dr-ravi", name: "Dr. Ravi Kumar", department: DepartmentId, department_name: "Dental", room: "Room 4" }
+StaffLoginResponse { token, expires_at, role: "doctor"|"desk", doctor?: Doctor }      StaffMe { role, doctor?: Doctor }
+Counter  { id: 1..N, status: "free"|"busy", session_id?, assigned_at?, emergency_ref?, patient_name?, age?,
+           mobile_masked?, card?: {what, since, who}, red_flags: RedFlag[], transcript_native: string[] }
 DoctorSummary { session_id, token, department, summary_en, fields: Intake, red_flags, transcript_native: string[] }
 QueueItem { token, department, room, session_id, patient_name?, status, summary_en?, needs_review, created_at }
 EligibilityResult { scheme: "PM-JAY"|"CMCHIS", likely_eligible: bool|null, reasons: string[], next_steps_native, next_steps_en }
@@ -160,12 +178,13 @@ TraceEvent { ts, session_id?, agent, action, input_summary, output_summary, prov
 - Evidence clips: the backend fills `Intake.extra.clips = {field: clip_id}` (fields: `complaint`, `duration`, `severity`, `medicines`, `allergies`) and `Intake.extra.clip_ids = [clip_id | null, ...]` aligned index-for-index with `Intake.transcript_native`. Uploaded clips (`POST /api/sessions/{id}/audio`, `turn` = index into `transcript_native`) are attached to the turn and to every field extracted from that turn.
 - `token.called` WS payload = `QueueItem` plus `announcements: {"ta": str, "hi": str, "en": str}` (backend owns the wording, from `clinical/prompts.py`).
 - `redflag.alert` WS payload = `{session_id, language, patient_name, red_flags, ts, card: {what, since, who}}`; `GET /api/alerts` returns recent alerts so the desk survives a reload.
-- **30 Nov:** a red flag assigns `Session.emergency_ref` (`EM-<IST date>-<per-day number>`, persisted). The emergency prompt tells the patient to go to Counter 1, show that number, and that their details are already with the staff. Stored alerts (`GET /api/alerts`) = `{session_id, emergency_ref, language, patient_name, age, mobile_masked?, red_flags, card, counter, transcript_native, ts, ack_at}`; the open `redflag.alert` WS broadcast carries the same minus `mobile_masked` and `transcript_native` (no phone numbers on the socket).
+- **30 Nov:** a red flag assigns `Session.emergency_ref` (`EM-<IST date>-<per-day number>`, persisted). The emergency prompt tells the patient to go to their emergency counter (see the evening note below), show that number, and that their details are already with the staff. Stored alerts (`GET /api/alerts`) = `{session_id, emergency_ref, language, patient_name, age, mobile_masked?, red_flags, card, counter, transcript_native, ts, ack_at}`; the open `redflag.alert` WS broadcast carries the same minus `mobile_masked` and `transcript_native` (no phone numbers on the socket).
+- **30 Nov (evening): roles and counters.** `redflag.alert` (WS and stored) gains `counter: number | null` and `wait_position: number | null` (and keeps `emergency_ref`); `card.who` ends with the destination ("-> Counter 2" or "-> waitlist #1: send staff to the patient"). `counter.updated` WS payload = `{counters: Counter[] without mobile_masked and transcript_native, waitlist_count}`. `Session.approved_by` = the doctor who submitted the plan; `Visit.approved_by_name` shows it in the patient's history. Demo sessions carry `intake.extra.demo = true`. Tables added: `doctors`, `counters`, `emergency_waitlist`, `sequences` (the old per-day `counters` table is renamed to `sequences` on start, so today's emergency numbering continues); `staff_tokens` gains `role`, `doctor_id`.
 - **30 Nov (live regression):** age is set only from a confident parse ("उम्र एक बीस साल" = 21; ambiguous → no age); a child (< 12) only from such an age or a word like बच्चा/child/குழந்தை. Child danger questions are asked only of a confident child, phrased so yes = danger; an unclear answer is asked again once, then left for staff (`needs_review`), never flagged automatically.
 - Storage: SQLite `DATA_DIR/opd_setu.db` (default `/data`, the Docker volume) and clips in `DATA_DIR/clips`. Tables are created with `CREATE TABLE IF NOT EXISTS`; new columns are added by guarded `ALTER TABLE ... ADD COLUMN`, so an existing volume keeps its rows.
 - Kiosk deep link `/kiosk?sample=paati|toothache_hi|chestpain_ta` auto-runs that sample.
 
-Departments (fixed): general → GM / Room 1, paeds → PD / Room 2, ent → EN / Room 3, dental → DN / Room 4, eye → EY / Room 5, derm → DR / Room 6, ortho → OR / Room 7, obg → OG / Room 8. Emergency → Counter 1.
+Departments (fixed): general → GM / Room 1, paeds → PD / Room 2, ent → EN / Room 3, dental → DN / Room 4, eye → EY / Room 5, derm → DR / Room 6, ortho → OR / Room 7, obg → OG / Room 8. Emergency → the lowest free emergency counter (1..`EMERGENCY_COUNTERS`), else staff go to the patient.
 
 ## 7. Agent interfaces (backend/app/agents)
 
@@ -182,7 +201,7 @@ Every agent is a plain async function taking `(ctx: AgentContext, ...)` and retu
 
 ## 8. Environment variables (all optional)
 
-`SARVAM_API_KEY`, `GEMINI_API_KEY`, `OPENAI_API_KEY`, `LLM_PROVIDER` (`auto`|`gemini`|`openai`|`sarvam`|`rules`, default auto), `DATA_DIR` (default `/data`), `PORT` (default 8000).
+`SARVAM_API_KEY`, `GEMINI_API_KEY`, `OPENAI_API_KEY`, `LLM_PROVIDER` (`auto`|`gemini`|`openai`|`sarvam`|`rules`, default auto), `DATA_DIR` (default `/data`), `PORT` (default 8000), `DESK_PIN` (default `2468`; `STAFF_PIN` still works), `DOCTOR_PINS` (`dr-meena:1234,dr-ravi:9999`; default: the seeded demo PINs), `EMERGENCY_COUNTERS` (default 3).
 
 ## 9. Definition of done
 
