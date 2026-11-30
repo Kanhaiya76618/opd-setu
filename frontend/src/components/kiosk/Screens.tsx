@@ -2,6 +2,8 @@
 
 import { useEffect, useState, type ReactNode } from "react";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
+import { Link } from "react-router-dom";
+import { usePatientToken } from "../../lib/auth";
 import { DEPARTMENTS, EMERGENCY_COUNTER, type Language, type PlanItem, type Session } from "../../lib/api";
 import {
   AlertIcon,
@@ -330,6 +332,13 @@ export function EmergencyScreen({
   const lang = session.language;
   const flags = session.triage?.red_flags ?? [];
   const reduce = !!useReducedMotion();
+  const loggedIn = !!usePatientToken();
+  const it = session.intake;
+  const told: [string, string][] = [];
+  if (it.name) told.push(["Name", it.name]);
+  if (it.complaint_text) told.push(["Complaint", it.complaint_text]);
+  else if (it.symptoms.length) told.push(["Complaint", it.symptoms.join(", ")]);
+  if (it.duration_days != null) told.push(["Since", `${it.duration_days} ${it.duration_days === 1 ? "day" : "days"}`]);
   return (
     <motion.div
       role="alertdialog"
@@ -352,6 +361,16 @@ export function EmergencyScreen({
           {S.emergencyHead[lang]}
         </h1>
         {lang !== "en" && <p className="text-3xl font-bold sm:text-4xl">{S.emergencyHead.en}</p>}
+        {session.emergency_ref && (
+          <div className="flex w-full flex-col items-center gap-1 rounded-[2rem] border-4 border-white bg-red-950/50 px-6 py-5">
+            <p lang={lang} className="text-xl font-semibold sm:text-2xl">
+              {S.emergencyRef[lang]}{lang !== "en" ? ` · ${S.emergencyRef.en}` : ""}
+            </p>
+            <p data-testid="emergency-ref" className="break-all font-mono text-5xl font-black leading-tight tracking-wider sm:text-8xl">
+              {session.emergency_ref}
+            </p>
+          </div>
+        )}
         <div className="flex w-full flex-col items-center gap-2 rounded-[2rem] bg-white px-6 py-6 text-red-900 shadow-2xl">
           <motion.span
             aria-hidden="true"
@@ -367,6 +386,26 @@ export function EmergencyScreen({
           {S.emergencySub[lang]}
         </p>
         {lang !== "en" && <p className="-mt-3 text-xl text-white/90">{S.emergencySub.en}</p>}
+        <p lang={lang} className="max-w-2xl text-xl font-semibold leading-snug sm:text-2xl">
+          {S.emergencyShow[lang]}
+        </p>
+        {lang !== "en" && <p className="-mt-3 text-lg text-white/90">{S.emergencyShow.en}</p>}
+        <p lang={lang} className="max-w-2xl rounded-2xl bg-white/15 px-5 py-3 text-xl font-semibold leading-snug sm:text-2xl">
+          {S.emergencyNoRepeat[lang]}
+          {lang !== "en" && <span className="mt-1 block text-lg font-normal text-white/90">{S.emergencyNoRepeat.en}</span>}
+        </p>
+        {told.length > 0 && (
+          <div className="w-full max-w-2xl rounded-2xl border-2 border-white/60 bg-white/10 px-5 py-3 text-left">
+            <p className="text-base font-bold uppercase tracking-wide text-white/90">{S.youToldUs.en}</p>
+            <ul className="mt-1 space-y-0.5 text-xl">
+              {told.map(([k, v]) => (
+                <li key={k}>
+                  <span className="font-semibold">{k}:</span> <span lang={lang}>{v}</span>
+                </li>
+              ))}
+            </ul>
+          </div>
+        )}
         {flags.length > 0 && (
           <ul className="flex flex-wrap justify-center gap-2">
             {flags.map((f) => (
@@ -382,6 +421,11 @@ export function EmergencyScreen({
               <SpeakerOffIcon className="size-6" />
               {S.muteAlarm.en}
             </button>
+          )}
+          {loggedIn && (
+            <Link to="/my-visits" className="inline-flex min-h-16 items-center rounded-2xl border-2 border-white bg-white px-6 py-3 text-xl font-semibold text-red-900 no-underline">
+              {S.myVisits.en}
+            </Link>
           )}
           <button type="button" onClick={onRestart} className="min-h-16 rounded-2xl border-2 border-white/70 px-6 py-3 text-xl font-semibold text-white">
             {S.newPatient.en}

@@ -75,6 +75,29 @@ export const S = {
     en: "Staff have been told. Do not wait in the queue.",
   },
 
+  emergencyRef: { ta: "அவசர எண்", hi: "आपातकालीन संदर्भ", en: "Emergency reference" },
+  emergencyShow: {
+    ta: "இப்போதே 1-ஆம் கவுண்டருக்குச் சென்று இந்த எண்ணைக் காட்டுங்கள்",
+    hi: "अभी काउंटर 1 पर जाइए और यह नंबर दिखाइए",
+    en: "Go to Counter 1 now — show this number",
+  },
+  emergencyNoRepeat: {
+    ta: "உங்கள் விவரங்கள் ஏற்கனவே ஊழியர்களிடம் உள்ளன. மீண்டும் எதுவும் சொல்ல வேண்டாம்.",
+    hi: "आपकी जानकारी पहले से स्टाफ़ के पास है। कुछ दोबारा बताने की ज़रूरत नहीं।",
+    en: "Your details are already with the staff. You do not need to repeat anything.",
+  },
+  youToldUs: { ta: "நீங்கள் சொன்னது", hi: "आपने बताया", en: "What you told us" },
+  myVisits: { ta: "என் வருகைகள்", hi: "मेरी विज़िट", en: "My visits" },
+
+  // login
+  loginMobile: { ta: "உங்கள் கைபேசி எண்", hi: "आपका मोबाइल नंबर", en: "Your mobile number" },
+  loginName: { ta: "உங்கள் பெயர்", hi: "आपका नाम", en: "Your name" },
+  loginContinue: { ta: "தொடரவும்", hi: "आगे बढ़ें", en: "Continue" },
+  loginGuest: { ta: "எண் இல்லாமல் தொடரவும் (விருந்தினர்)", hi: "बिना नंबर के आगे बढ़ें (अतिथि)", en: "Continue without number (guest)" },
+  loginSpeak: { ta: "பெயரைச் சொல்லுங்கள்", hi: "नाम बोलिए", en: "Say your name" },
+  welcomeBack: { ta: "மீண்டும் வருக", hi: "फिर से स्वागत है", en: "Welcome back" },
+  logout: { ta: "வெளியேறு", hi: "लॉग आउट", en: "Logout" },
+
   // token
   yourToken: { ta: "உங்கள் எண்", hi: "आपका नंबर", en: "Your token" },
   room: { ta: "அறை", hi: "कमरा", en: "Room" },

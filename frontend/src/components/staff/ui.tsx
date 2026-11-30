@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { motion } from "motion/react";
 import { Link, useLocation } from "react-router-dom";
+import { setStaffToken, useStaffToken } from "../../lib/auth";
 import { api, SAFETY_COPY, type DepartmentId, type HospitalEvent, type QueueItem } from "../../lib/api";
 import { useHospitalSocket } from "../../lib/ws";
 import { PlayIcon } from "./icons";
@@ -26,6 +27,7 @@ export function StaffShell({
   children: ReactNode;
 }) {
   const { pathname } = useLocation();
+  const staffToken = useStaffToken();
   return (
     <MotionRoot>
     <div className="flex min-h-dvh flex-col bg-slate-50">
@@ -59,6 +61,18 @@ export function StaffShell({
             {subtitle && <p className="truncate text-xs text-muted">{subtitle}</p>}
           </div>
           {right}
+          {staffToken && (
+            <span className="flex items-center gap-2 text-sm text-muted">
+              Logged in as staff ·
+              <button
+                type="button"
+                onClick={() => setStaffToken(null)}
+                className="rounded font-semibold text-brand-700 hover:underline focus-visible:outline-2 focus-visible:outline-brand-600"
+              >
+                Logout
+              </button>
+            </span>
+          )}
         </div>
       </header>
       <main id="main" className="mx-auto w-full max-w-[1500px] flex-1 px-4 py-4">{children}</main>

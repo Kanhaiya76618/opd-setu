@@ -158,6 +158,18 @@ export default function Home() {
           </motion.p>
         </motion.section>
 
+        <nav aria-label="Accounts" className="mt-5 flex flex-wrap items-center gap-3 text-base">
+          <Link to="/kiosk" className="rounded-xl border border-line bg-white px-4 py-2 font-semibold text-brand-800 no-underline shadow-card hover:border-brand-600 hover:bg-brand-50">
+            Patient login
+          </Link>
+          <Link to="/my-visits" className="rounded-xl border border-line bg-white px-4 py-2 font-semibold text-brand-800 no-underline shadow-card hover:border-brand-600 hover:bg-brand-50">
+            My visits
+          </Link>
+          <Link to="/doctor" className="rounded-xl border border-line bg-white px-4 py-2 font-semibold text-brand-800 no-underline shadow-card hover:border-brand-600 hover:bg-brand-50">
+            Staff login <span className="font-normal text-muted">(demo PIN 2468)</span>
+          </Link>
+        </nav>
+
         <section aria-label="How it works" className="mt-8">
           <h2 className="mb-3 text-2xl font-bold">How it works</h2>
           <motion.ol

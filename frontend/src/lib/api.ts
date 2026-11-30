@@ -3,6 +3,8 @@
 // backend/app/models.py 1:1. Feature code should import from here and should not need
 // to edit it, except to fix a bug or follow a contract change (change the contract first).
 
+import { getPatientToken, getStaffToken, setPatientToken, setStaffToken } from "./auth";
+
 // ---------------------------------------------------------------------------- section 6
 
 export type Language = "ta" | "hi" | "en";
@@ -100,6 +102,8 @@ export interface TeachBack {
 
 export interface Session {
   id: string;
+  /** Set when the red-flag stop fires, e.g. "EM-1042". The patient shows it at Counter 1. */
+  emergency_ref?: string | null;
   language: Language;
   stage: Stage;
   prompt: Prompt;
@@ -245,6 +249,49 @@ export interface RedFlagAlert {
   ts: IsoDateTime;
   age?: number | null;
   card?: { what: string; since: string; who: string };
+  emergency_ref?: string | null;
+  mobile_masked?: string | null;
+  transcript_native?: string[];
+  ack_at?: IsoDateTime | null;
+}
+
+// ---------------------------------------------------------------------------- patients and staff
+
+export interface Patient {
+  id: string;
+  name: string;
+  mobile_masked: string;
+  created_at: IsoDateTime;
+}
+
+export interface PatientLoginResponse {
+  patient: Patient;
+  token: string;
+}
+
+export interface PatientVisit {
+  session_id: string;
+  created_at: IsoDateTime;
+  stage: Stage;
+  department?: DepartmentId | null;
+  token?: string | null;
+  room?: string | null;
+  red_flags: RedFlag[];
+  emergency_ref?: string | null;
+  summary_en?: string | null;
+  instructions_native?: string | null;
+  instructions_en?: string | null;
+  teachback_passed?: boolean | null;
+}
+
+export interface PatientMe {
+  patient: Patient;
+  visits: PatientVisit[];
+}
+
+export interface StaffLoginResponse {
+  token: string;
+  expires_at: IsoDateTime;
 }
 
 /** Payload per event type (documented in backend/app/api/ws.py). */
@@ -318,8 +365,22 @@ async function parseError(res: Response): Promise<ApiError> {
   return new ApiError(res.status, body, `${res.status} ${res.statusText}`);
 }
 
-async function request<T>(method: string, path: string, body?: unknown, signal?: AbortSignal): Promise<T> {
-  const init: RequestInit = { method, signal, headers: { Accept: "application/json" } };
+/** 401 staff_login_required: forget the staff token; StaffGate then shows the PIN screen. */
+async function handleAuth(err: ApiError, path: string): Promise<ApiError> {
+  if (err.status === 401) {
+    if (err.code === "staff_login_required") setStaffToken(null);
+    else if (path.startsWith("/api/patients/me")) setPatientToken(null);
+  }
+  return err;
+}
+
+async function request<T>(method: string, path: string, body?: unknown, signal?: AbortSignal, opts?: { guest?: boolean }): Promise<T> {
+  const headers: Record<string, string> = { Accept: "application/json" };
+  const patientToken = getPatientToken();
+  const staffToken = getStaffToken();
+  if (patientToken && !opts?.guest) headers["X-Patient-Token"] = patientToken;
+  if (staffToken) headers["X-Staff-Token"] = staffToken;
+  const init: RequestInit = { method, signal, headers };
   if (body instanceof FormData) {
     init.body = body;
   } else if (body !== undefined) {
@@ -327,7 +388,8 @@ async function request<T>(method: string, path: string, body?: unknown, signal?:
     init.headers = { ...init.headers, "Content-Type": "application/json" };
   }
   const res = await fetch(path, init);
-  if (!res.ok) throw await parseError(res);
+  if (!res.ok) throw await handleAuth(await parseError(res), path);
+  if (res.status === 204) return undefined as T;
   return (await res.json()) as T;
 }
 
@@ -353,8 +415,24 @@ export const api = {
   getStatus: (signal?: AbortSignal) => request<StatusResponse>("GET", "/api/status", undefined, signal),
 
   /** POST /api/sessions */
-  createSession: (language: Language, channel = "kiosk") =>
-    request<Session>("POST", "/api/sessions", { language, channel }),
+  createSession: (language: Language, channel = "kiosk", guest = false) =>
+    request<Session>("POST", "/api/sessions", { language, channel }, undefined, { guest }),
+
+  /** POST /api/patients/login */
+  patientLogin: (mobile: string, name: string) =>
+    request<PatientLoginResponse>("POST", "/api/patients/login", { mobile, name }),
+
+  /** GET /api/patients/me (X-Patient-Token); 401 clears the stored token */
+  patientMe: (signal?: AbortSignal) => request<PatientMe>("GET", "/api/patients/me", undefined, signal),
+
+  /** POST /api/patients/logout */
+  patientLogout: () => request<unknown>("POST", "/api/patients/logout"),
+
+  /** POST /api/staff/login {pin} -> {token, expires_at} */
+  staffLogin: (pin: string) => request<StaffLoginResponse>("POST", "/api/staff/login", { pin }),
+
+  /** POST /api/alerts/{session_id}/ack */
+  ackAlert: (sessionId: string) => request<unknown>("POST", `/api/alerts/${enc(sessionId)}/ack`),
 
   /** GET /api/sessions/{id} */
   getSession: (id: string, signal?: AbortSignal) =>

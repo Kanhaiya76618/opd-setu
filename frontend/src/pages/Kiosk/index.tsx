@@ -7,6 +7,7 @@ import { AnimatePresence, MotionConfig, motion } from "motion/react";
 import HoldToTalk from "../../components/HoldToTalk";
 import TracePanel from "../../components/TracePanel";
 import KioskStyles from "../../components/kiosk/KioskStyles";
+import PatientLogin from "../../components/kiosk/Login";
 import { CivicOffers, EligibilityFlow, FeedbackFlow } from "../../components/kiosk/Civic";
 import {
   BigButton,
@@ -26,7 +27,8 @@ import { ChevronIcon, PlayIcon, TraceIcon, MicIcon } from "../../components/kios
 import { SERVER_DOWN, S, detectLanguage, roomLabel } from "../../components/kiosk/i18n";
 import { useVoice } from "../../components/kiosk/useVoice";
 import { PRESS_SPRING, SOFT_SPRING, stageVariants } from "../../components/kiosk/motion";
-import { api, LANGUAGES, SAFETY_COPY, type Language, type Sample, type Session, type UtteranceSource } from "../../lib/api";
+import { getPatientToken as getPatientTokenNow, getKioskSessionId, setKioskSessionId, setPatientName, setPatientToken, usePatientName, usePatientToken } from "../../lib/auth";
+import { api, ApiError, LANGUAGES, SAFETY_COPY, type Language, type Sample, type Session, type UtteranceSource } from "../../lib/api";
 import { canListen, startAlarm } from "../../lib/speech";
 import { useStatus } from "../../lib/useStatus";
 
@@ -53,6 +55,12 @@ export default function Kiosk() {
   const [error, setError] = useState<string | null>(null);
   const [alarmOn, setAlarmOn] = useState(false);
   const [traceOpen, setTraceOpen] = useState(false);
+  const patientToken = usePatientToken();
+  const patientName = usePatientName();
+  const hasSampleLink = !!params.get("sample");
+  const [loginDone, setLoginDone] = useState(() => !!patientToken || hasSampleLink);
+  // A stored session id (this tab) means "resume where the patient was", never a blank page.
+  const [resuming, setResuming] = useState(() => !hasSampleLink && !!getKioskSessionId());
   const uiLang: Language = session?.language ?? "en";
   const voice = useVoice(uiLang);
   const sessionRef = useRef<Session | null>(null);
@@ -66,6 +74,38 @@ export default function Kiosk() {
   useEffect(() => {
     api.getSamples().then(setSamples, () => undefined);
   }, []);
+
+  useEffect(() => {
+    const id = getKioskSessionId();
+    if (!resuming || !id) {
+      setResuming(false);
+      return;
+    }
+    let live = true;
+    api.getSession(id).then(
+      (s) => {
+        if (!live) return;
+        setSession(s);
+        setTurn((t) => t + 1);
+        setLoginDone(true);
+        setResuming(false);
+      },
+      (e: unknown) => {
+        if (!live) return;
+        // Session is gone (404): forget it. Network error: keep the id so a reload can retry.
+        if (e instanceof ApiError && e.status === 404) setKioskSessionId(null);
+        setResuming(false);
+      },
+    );
+    return () => {
+      live = false;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  useEffect(() => {
+    if (session?.id) setKioskSessionId(session.id);
+  }, [session?.id]);
 
   const applySession = useCallback((s: Session) => {
     setSession(s);
@@ -83,7 +123,7 @@ export default function Kiosk() {
       setDemo(sample ? sample.label : null);
       setCivic(null);
       try {
-        applySession(await api.createSession(language));
+        applySession(await api.createSession(language, "kiosk", !!sample));
       } catch {
         setError(SERVER_DOWN[language]);
         setDemo(null);
@@ -100,11 +140,20 @@ export default function Kiosk() {
     setDemo(null);
     setDemoLine("");
     setSession(null);
+    setKioskSessionId(null);
+    setLoginDone(!!getPatientTokenNow());
     setCivic(null);
     voice.setCaption("");
     voice.setNotice(null);
     setParams({}, { replace: true });
   }, [voice, setParams]);
+
+  const logout = useCallback(() => {
+    api.patientLogout().catch(() => undefined);
+    setPatientToken(null);
+    setPatientName(null);
+    setLoginDone(false);
+  }, []);
 
   const startSample = useCallback(
     (sample: Sample) => void begin(sample.language, sample),
@@ -284,9 +333,15 @@ export default function Kiosk() {
   const otherSamples = samples.filter((s) => s !== paati);
 
   let body: ReactNode;
-  if (!session) {
+  if (!session && resuming) {
+    body = <p role="status" className="py-16 text-2xl text-muted">{S.pleaseWait.en}</p>;
+  } else if (!session && !loginDone) {
+    body = <PatientLogin voice={voice} noMic={noMic} onDone={() => setLoginDone(true)} />;
+  } else if (!session) {
     body = (
       <StartScreen
+        patientName={patientToken ? patientName : null}
+        onLogout={logout}
         voice={voice}
         error={error}
         noMic={noMic}
@@ -366,7 +421,7 @@ export default function Kiosk() {
     );
   }
 
-  const stageKey = civic ? `civic-${civic}` : !session ? "start" : stage === "emergency" ? "emergency" : stage && WAITING.has(stage) ? "token" : (stage ?? "start");
+  const stageKey = civic ? `civic-${civic}` : !session ? (resuming ? "resume" : loginDone ? "start" : "login") : stage === "emergency" ? "emergency" : stage && WAITING.has(stage) ? "token" : (stage ?? "start");
   const progressStage = !session || civic || !stage || stage === "emergency" || stage === "teachback" || stage === "done" ? null : WAITING.has(stage) ? "token" : stage;
 
   function Controls() {
@@ -486,6 +541,8 @@ export default function Kiosk() {
 }
 
 function StartScreen({
+  patientName,
+  onLogout,
   voice,
   error,
   noMic,
@@ -496,6 +553,8 @@ function StartScreen({
   onSay,
   sttBrowser,
 }: {
+  patientName: string | null;
+  onLogout: () => void;
   voice: ReturnType<typeof useVoice>;
   error: string | null;
   noMic: boolean;
@@ -509,6 +568,19 @@ function StartScreen({
   const tiles: Language[] = ["ta", "hi", "en"];
   return (
     <div className="flex w-full flex-col items-center gap-6">
+      {patientName && (
+        <div className="flex w-full flex-wrap items-center justify-center gap-3 rounded-3xl border-2 border-brand-600 bg-brand-50 px-5 py-4">
+          <p className="text-2xl font-bold text-brand-800">
+            <span lang="ta">{S.welcomeBack.ta}</span> · <span lang="hi">{S.welcomeBack.hi}</span> · {S.welcomeBack.en}, {patientName}
+          </p>
+          <Link to="/my-visits" className="inline-flex min-h-14 items-center rounded-2xl bg-brand-700 px-5 py-2 text-xl font-bold text-white no-underline hover:bg-brand-600">
+            {S.myVisits.en}
+          </Link>
+          <button type="button" onClick={onLogout} className="min-h-14 rounded-2xl border-2 border-slate-500 bg-white px-5 py-2 text-xl font-semibold hover:bg-slate-50">
+            {S.logout.en}
+          </button>
+        </div>
+      )}
       <div className="text-center">
         <p className="text-3xl font-bold text-brand-800 sm:text-5xl">வணக்கம் · नमस्ते · Welcome</p>
         <p className="mt-3 text-xl text-muted sm:text-2xl">

@@ -28,8 +28,11 @@ interface Alert extends RedFlagAlert {
 function AlertCard({ a, onAck }: { a: Alert; onAck: () => void }) {
   const s = a.session;
   const reduce = useReducedMotion();
+  const [showTx, setShowTx] = useState(false);
+  const transcript = a.transcript_native?.length ? a.transcript_native : (s?.intake.transcript_native ?? []);
   const flags = a.red_flags.map((r) => r.label_en).join(", ");
   const since = a.card?.since && a.card.since !== "not stated" ? a.card.since : s?.intake.duration_days != null ? `${s.intake.duration_days} day(s)` : s?.intake.complaint_text ?? "not stated";
+  const acked = !!a.acked;
   const age = a.age != null ? `${a.age} y` : s?.intake.age != null ? `${s.intake.age} y` : s?.intake.age_group ?? "age unknown";
   return (
     <motion.article
@@ -58,9 +61,25 @@ function AlertCard({ a, onAck }: { a: Alert; onAck: () => void }) {
           <p className="text-lg font-bold">{flags}</p>
           <p><span className="text-xs font-bold uppercase text-muted">Since</span> {since} · matched “{a.red_flags.map((r) => r.matched).join("”, “")}”</p>
           <p><span className="text-xs font-bold uppercase text-muted">Who</span> {a.patient_name ?? "Unnamed"}, {age}, speaks {LANGUAGES[a.language].english}</p>
+          {a.emergency_ref && (
+            <p><span className="text-xs font-bold uppercase text-muted">Reference</span> <span className="rounded-md bg-red-700 px-2 py-0.5 font-mono text-base font-extrabold tracking-wide text-white">{a.emergency_ref}</span></p>
+          )}
+          {a.mobile_masked && <p><span className="text-xs font-bold uppercase text-muted">Mobile</span> <span className="font-mono">{a.mobile_masked}</span></p>}
           <p className="font-bold">Send to {EMERGENCY_COUNTER} now</p>
+          {transcript.length > 0 && (
+            <div className="pt-1">
+              <button type="button" className="text-sm font-semibold underline focus-visible:outline-2 focus-visible:outline-red-700" aria-expanded={showTx} onClick={() => setShowTx((v) => !v)}>
+                {showTx ? "Hide" : "Show"} what the patient said ({transcript.length})
+              </button>
+              {showTx && (
+                <ol className="mt-1 list-decimal space-y-0.5 rounded-lg bg-white/70 py-2 pl-7 pr-3 text-sm">
+                  {transcript.map((t, i) => <li key={i} lang={a.language}>{t}</li>)}
+                </ol>
+              )}
+            </div>
+          )}
         </div>
-        {!a.acked && (
+        {!acked && (
           <button type="button" className={`${btnDanger} shrink-0 px-5 py-3 text-base`} onClick={onAck}>
             <CheckIcon className="size-4" /> Acknowledge
           </button>
@@ -135,7 +154,7 @@ export default function Desk() {
       (list) =>
         setAlerts((p) => {
           const seen = new Set(p.map((a) => `${a.session_id}|${a.ts}`));
-          const older = list.filter((a) => !seen.has(`${a.session_id}|${a.ts}`)).map((a): Alert => ({ ...a }));
+          const older = list.filter((a) => !seen.has(`${a.session_id}|${a.ts}`)).map((a): Alert => ({ ...a, acked: !!a.ack_at }));
           older.forEach((a) =>
             api.getSession(a.session_id).then((session) => setAlerts((q) => q.map((x) => (x.session_id === a.session_id && x.ts === a.ts ? { ...x, session } : x))), () => undefined),
           );
@@ -156,6 +175,11 @@ export default function Desk() {
     }
   });
 
+  const ack = (a: Alert) => {
+    const same = (x: Alert) => x.session_id === a.session_id && x.ts === a.ts;
+    setAlerts((p) => p.map((x) => (same(x) ? { ...x, acked: true } : x)));
+    api.ackAlert(a.session_id).catch(() => setAlerts((p) => p.map((x) => (same(x) ? { ...x, acked: false } : x))));
+  };
   const open = alerts.filter((a) => !a.acked);
   const review = items.filter((i) => i.needs_review && i.status !== "done");
 
@@ -187,7 +211,7 @@ export default function Desk() {
             <motion.div layout className="space-y-2">
               <AnimatePresence initial={false}>
                 {alerts.map((a) => (
-                  <AlertCard key={`${a.session_id}-${a.ts}`} a={a} onAck={() => setAlerts((p) => p.map((x) => (x === a ? { ...x, acked: true } : x)))} />
+                  <AlertCard key={`${a.session_id}-${a.ts}`} a={a} onAck={() => ack(a)} />
                 ))}
               </AnimatePresence>
             </motion.div>
