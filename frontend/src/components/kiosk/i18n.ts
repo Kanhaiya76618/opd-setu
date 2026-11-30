@@ -75,6 +75,17 @@ export const S = {
     en: "Staff have been told. Do not wait in the queue.",
   },
 
+  emergencyStay: {
+    ta: "இருக்கும் இடத்திலேயே இருங்கள். அவசர ஊழியர்கள் இப்போதே உங்களிடம் வருகிறார்கள்.",
+    hi: "जहाँ हैं वहीं रहिए। आपातकालीन स्टाफ़ अभी आपके पास आ रहा है।",
+    en: "Stay where you are. Emergency staff are coming to you now.",
+  },
+  emergencyAssigning: {
+    ta: "அவசர ஊழியர்களுக்குத் தெரிவிக்கப்பட்டுள்ளது. இங்கேயே இருங்கள்; உங்கள் கவுண்டர் எண் இங்கே தோன்றும்.",
+    hi: "आपातकालीन स्टाफ़ को सूचित कर दिया गया है। यहीं रहिए; आपका काउंटर नंबर यहाँ दिखेगा।",
+    en: "Emergency staff have been told. Please stay here; your counter number will appear on this screen.",
+  },
+  emergencyLive: { ta: "நேரடியாகப் புதுப்பிக்கப்படுகிறது", hi: "लाइव अपडेट हो रहा है", en: "Updating live" },
   emergencyRef: { ta: "அவசர எண்", hi: "आपातकालीन संदर्भ", en: "Emergency reference" },
   emergencyShow: {
     ta: "இப்போதே 1-ஆம் கவுண்டருக்குச் சென்று இந்த எண்ணைக் காட்டுங்கள்",
@@ -93,7 +104,6 @@ export const S = {
   loginMobile: { ta: "உங்கள் கைபேசி எண்", hi: "आपका मोबाइल नंबर", en: "Your mobile number" },
   loginName: { ta: "உங்கள் பெயர்", hi: "आपका नाम", en: "Your name" },
   loginContinue: { ta: "தொடரவும்", hi: "आगे बढ़ें", en: "Continue" },
-  loginGuest: { ta: "எண் இல்லாமல் தொடரவும் (விருந்தினர்)", hi: "बिना नंबर के आगे बढ़ें (अतिथि)", en: "Continue without number (guest)" },
   loginSpeak: { ta: "பெயரைச் சொல்லுங்கள்", hi: "नाम बोलिए", en: "Say your name" },
   welcomeBack: { ta: "மீண்டும் வருக", hi: "फिर से स्वागत है", en: "Welcome back" },
   logout: { ta: "வெளியேறு", hi: "लॉग आउट", en: "Logout" },
@@ -389,3 +399,10 @@ export const STAGE_LABELS = {
   check: { ta: "சரிபார்", hi: "जाँचें", en: "Check" },
   token: { ta: "டோக்கன்", hi: "टोकन", en: "Token" },
 } as const;
+
+/** "Go to Counter n" in the patient's language (headline) and the full trilingual set. */
+export const counterHead = (n: number): Record<Language, string> => ({
+  ta: `இப்போதே ${n}-ஆம் கவுண்டருக்குச் செல்லுங்கள்`,
+  hi: `अभी काउंटर ${n} पर जाइए`,
+  en: `Go to Counter ${n}`,
+});

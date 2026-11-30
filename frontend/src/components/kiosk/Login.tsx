@@ -1,5 +1,5 @@
 // Patient login screen: shown before language and consent. Big mobile keypad, name typed or
-// spoken, "Continue" or "Continue without number (guest)". Backend stores only the masked mobile.
+// spoken, "Continue". No guest option for real visits. Backend stores only the masked mobile.
 
 import { useState } from "react";
 import { motion } from "motion/react";
@@ -116,15 +116,9 @@ export default function PatientLogin({ voice, noMic, onDone }: { voice: Voice; n
       >
         <span lang="ta">{S.loginContinue.ta}</span> · <span lang="hi">{S.loginContinue.hi}</span> · {S.loginContinue.en}
       </button>
-      <button
-        type="button"
-        onClick={onDone}
-        className="min-h-16 w-full rounded-3xl border-2 border-brand-600 bg-white px-6 py-3 text-xl font-semibold text-brand-800 hover:bg-brand-50"
-      >
-        <span className="block"><span lang="ta">{S.loginGuest.ta}</span></span>
-        <span className="block"><span lang="hi">{S.loginGuest.hi}</span></span>
-        <span className="block text-base text-muted">{S.loginGuest.en}</span>
-      </button>
+      <p className="text-center text-base text-muted">
+        A mobile number is needed for a real visit, so your doctor’s instructions are saved for you. Only the last digits are kept on screen.
+      </p>
     </motion.form>
   );
 }

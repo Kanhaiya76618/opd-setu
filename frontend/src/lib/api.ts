@@ -3,7 +3,9 @@
 // backend/app/models.py 1:1. Feature code should import from here and should not need
 // to edit it, except to fix a bug or follow a contract change (change the contract first).
 
-import { getPatientToken, getStaffToken, setPatientToken, setStaffToken } from "./auth";
+import { getPatientToken, getStaffToken, setPatientToken, setStaffToken, type StaffDoctor, type StaffRole } from "./auth";
+
+export type { StaffDoctor, StaffRole };
 
 // ---------------------------------------------------------------------------- section 6
 
@@ -104,6 +106,12 @@ export interface Session {
   id: string;
   /** Set when the red-flag stop fires, e.g. "EM-1042". The patient shows it at Counter 1. */
   emergency_ref?: string | null;
+  /** Counter number the patient must go to (1..3); null while waitlisted or not an emergency. */
+  emergency_counter?: number | null;
+  /** 1-based place in the emergency waitlist when all counters are busy; null otherwise. */
+  emergency_wait_position?: number | null;
+  /** The real doctor who approved the prescription. The AI never prescribes. */
+  approved_by?: { id: string; name: string } | null;
   language: Language;
   stage: Stage;
   prompt: Prompt;
@@ -238,6 +246,7 @@ export type HospitalEventType =
   | "queue.updated"
   | "token.called"
   | "redflag.alert"
+  | "counter.updated"
   | "grievance.created"
   | "trace";
 
@@ -253,6 +262,7 @@ export interface RedFlagAlert {
   mobile_masked?: string | null;
   transcript_native?: string[];
   ack_at?: IsoDateTime | null;
+  counter?: number | null;
 }
 
 // ---------------------------------------------------------------------------- patients and staff
@@ -282,6 +292,7 @@ export interface PatientVisit {
   instructions_native?: string | null;
   instructions_en?: string | null;
   teachback_passed?: boolean | null;
+  approved_by_name?: string | null;
 }
 
 export interface PatientMe {
@@ -292,6 +303,40 @@ export interface PatientMe {
 export interface StaffLoginResponse {
   token: string;
   expires_at: IsoDateTime;
+  role: StaffRole;
+  doctor?: StaffDoctor | null;
+}
+
+export interface StaffMe {
+  role: StaffRole;
+  doctor?: StaffDoctor | null;
+}
+
+export interface CounterInfo {
+  id: number;
+  status: "free" | "busy";
+  session_id?: string | null;
+  assigned_at?: IsoDateTime | null;
+  emergency_ref?: string | null;
+  patient_name?: string | null;
+  age?: number | null;
+  mobile_masked?: string | null;
+  card?: { what: string; since: string; who: string } | null;
+  red_flags?: RedFlag[] | null;
+  transcript_native?: string[] | null;
+}
+
+export interface WaitlistEntry {
+  position: number;
+  session_id: string;
+  emergency_ref?: string | null;
+  patient_name?: string | null;
+  since_ts?: IsoDateTime | null;
+}
+
+export interface CountersResponse {
+  counters: CounterInfo[];
+  waitlist: WaitlistEntry[];
 }
 
 /** Payload per event type (documented in backend/app/api/ws.py). */
@@ -299,6 +344,7 @@ export interface HospitalEventMap {
   "queue.updated": QueueItem;
   "token.called": QueueItem;
   "redflag.alert": RedFlagAlert;
+  "counter.updated": { counters: CounterInfo[]; waitlist_count: number };
   "grievance.created": Grievance;
   trace: TraceEvent;
 }
@@ -365,11 +411,14 @@ async function parseError(res: Response): Promise<ApiError> {
   return new ApiError(res.status, body, `${res.status} ${res.statusText}`);
 }
 
-/** 401 staff_login_required: forget the staff token; StaffGate then shows the PIN screen. */
+/**
+ * 401 staff_login_required: forget the staff token; StaffGate then shows the login screen.
+ * 403 doctor_only / desk_only / wrong_department are NOT logouts: the screen explains who it is for.
+ */
 async function handleAuth(err: ApiError, path: string): Promise<ApiError> {
   if (err.status === 401) {
     if (err.code === "staff_login_required") setStaffToken(null);
-    else if (path.startsWith("/api/patients/me")) setPatientToken(null);
+    else if (err.code === "patient_login_required" || path.startsWith("/api/patients/me")) setPatientToken(null);
   }
   return err;
 }
@@ -414,9 +463,9 @@ export const api = {
   /** GET /api/status: which provider serves stt/tts/translate/llm. */
   getStatus: (signal?: AbortSignal) => request<StatusResponse>("GET", "/api/status", undefined, signal),
 
-  /** POST /api/sessions */
-  createSession: (language: Language, channel = "kiosk", guest = false) =>
-    request<Session>("POST", "/api/sessions", { language, channel }, undefined, { guest }),
+  /** POST /api/sessions. Real visits need a patient token; "demo" is for the scripted samples. */
+  createSession: (language: Language, channel = "kiosk", demo = false) =>
+    request<Session>("POST", "/api/sessions", demo ? { language, channel, demo: true } : { language, channel }, undefined, { guest: demo }),
 
   /** POST /api/patients/login */
   patientLogin: (mobile: string, name: string) =>
@@ -428,8 +477,24 @@ export const api = {
   /** POST /api/patients/logout */
   patientLogout: () => request<unknown>("POST", "/api/patients/logout"),
 
-  /** POST /api/staff/login {pin} -> {token, expires_at} */
-  staffLogin: (pin: string) => request<StaffLoginResponse>("POST", "/api/staff/login", { pin }),
+  /** GET /api/staff/doctors (open): the doctors who can log in. */
+  staffDoctors: (signal?: AbortSignal) => request<StaffDoctor[]>("GET", "/api/staff/doctors", undefined, signal),
+
+  /** POST /api/staff/login: {role:"doctor", doctor_id, pin} or {role:"desk", pin}. 401 invalid_pin. */
+  staffLogin: (body: { role: "doctor"; doctor_id: string; pin: string } | { role: "desk"; pin: string }) =>
+    request<StaffLoginResponse>("POST", "/api/staff/login", body),
+
+  /** GET /api/staff/me (X-Staff-Token) */
+  staffMe: (signal?: AbortSignal) => request<StaffMe>("GET", "/api/staff/me", undefined, signal),
+
+  /** GET /api/counters (desk only) */
+  getCounters: (signal?: AbortSignal) => request<CountersResponse>("GET", "/api/counters", undefined, signal),
+
+  /** GET /api/counters/{id} (desk only) */
+  getCounter: (id: number | string, signal?: AbortSignal) => request<CounterInfo | { counter: CounterInfo }>("GET", `/api/counters/${enc(String(id))}`, undefined, signal),
+
+  /** POST /api/counters/{id}/release (desk only): the next waitlisted patient is assigned. */
+  releaseCounter: (id: number | string) => request<unknown>("POST", `/api/counters/${enc(String(id))}/release`),
 
   /** POST /api/alerts/{session_id}/ack */
   ackAlert: (sessionId: string) => request<unknown>("POST", `/api/alerts/${enc(sessionId)}/ack`),

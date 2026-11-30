@@ -3,6 +3,7 @@ import { api, type Language, type PlanItem, type PlanResponse, type Session } fr
 import { CheckIcon, MoonIcon, PlusIcon, SunIcon, SunriseIcon, TrashIcon, VolumeIcon } from "../../components/staff/icons";
 import { speakText } from "../../components/staff/speech";
 import { Badge, btnGhost, btnPrimary, Card } from "../../components/staff/ui";
+import { doctorTitle, useStaffIdentity } from "../../lib/auth";
 
 const blank = (): PlanItem => ({ medicine: "", dose: "", morning: true, noon: false, night: true, food: "after", days: 5 });
 
@@ -32,6 +33,8 @@ export default function PlanBuilder({ session, onChanged }: { session: Session; 
   const submitted = result !== null || session.plan.length > 0;
   const instructions = result?.instructions_native ?? session.instructions_native ?? null;
   const tb = session.teachback;
+  const { doctor } = useStaffIdentity();
+  const approver = session.approved_by?.name ?? doctor?.name ?? null;
 
   // Poll for the teach-back result once the plan is sent.
   useEffect(() => {
@@ -60,6 +63,9 @@ export default function PlanBuilder({ session, onChanged }: { session: Session; 
   return (
     <div className="space-y-4">
       <Card title="Prescription" right={<span className="text-xs text-muted">Doctor approves every line</span>}>
+        <p className="mb-3 rounded-lg bg-clinical-50 px-3 py-2 text-sm text-clinical-700">
+          You decide the treatment. The AI does not prescribe; it only turns your approved plan into the patient's language.
+        </p>
         <div className="space-y-2">
           <div className="hidden grid-cols-[1.6fr_1fr_auto_auto_1fr_5rem_2rem] gap-2 px-1 text-xs font-semibold uppercase text-muted md:grid">
             <span>Medicine</span><span>Dose</span><span>Morn · Noon · Night</span><span>Food</span><span>Days</span><span />
@@ -99,6 +105,7 @@ export default function PlanBuilder({ session, onChanged }: { session: Session; 
           title="Instructions given to the patient"
           right={<button type="button" className={btnGhost} onClick={() => void speakText(instructions, lang)}><VolumeIcon className="size-4" /> Play</button>}
         >
+          {approver && <p data-testid="approved-by" className="mb-2 inline-flex rounded-full bg-emerald-100 px-3 py-1 text-sm font-bold text-emerald-800">Approved by {doctorTitle(approver)}</p>}
           <p lang={lang} className="whitespace-pre-line text-lg">{instructions}</p>
           {result?.instructions_en && <p className="mt-2 whitespace-pre-line border-t border-slate-100 pt-2 text-sm text-slate-600">{result.instructions_en}</p>}
         </Card>

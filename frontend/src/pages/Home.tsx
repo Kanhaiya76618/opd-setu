@@ -24,7 +24,7 @@ interface Workspace {
 }
 
 /** Who can open a menu link. Shown as a badge so nobody is surprised by a login screen. */
-type Access = "open" | "patient" | "staff";
+type Access = "open" | "patient" | "doctor" | "desk" | "demo";
 
 interface RoleMenuItem {
   /** Must be an existing route (see App.tsx); menus never link to features that do not exist. */
@@ -38,7 +38,9 @@ interface RoleMenuItem {
 const ACCESS_LABEL: Record<Access, string> = {
   open: "Open",
   patient: "Mobile sign-in",
-  staff: "Staff PIN",
+  doctor: "Doctor login",
+  desk: "Desk PIN",
+  demo: "Demo",
 };
 
 const DEPT_ORDER: DepartmentId[] = ["general", "paeds", "ent", "dental", "eye", "derm", "ortho", "obg"];
@@ -46,9 +48,9 @@ const DEPT_ORDER: DepartmentId[] = ["general", "paeds", "ent", "dental", "eye", 
 const DOCTOR_DEPT_MENU: RoleMenuItem[] = DEPT_ORDER.map((id) => ({
   to: `/doctor/${id}`,
   label: DEPARTMENTS[id].name.replace(/ \(.*\)/, ""),
-  detail: `${DEPARTMENTS[id].room} · queue, summaries, consult and prescription`,
+  detail: `${DEPARTMENTS[id].room} · queue, summaries, consult and prescription (your own department only)`,
   Icon: DEPT_ICONS[id] as Icon,
-  access: "staff",
+  access: "doctor",
 }));
 
 interface RoleConfig {
@@ -85,10 +87,10 @@ const ROLES: Record<RoleId, RoleConfig> = {
     helper: <><span>Testing the flow? </span><Link to="/kiosk?sample=paati" className="font-semibold text-clinical-700 underline underline-offset-2">Run a guided sample visit</Link><span> without using a microphone.</span></>,
     menuTitle: "Patient menu",
     menu: [
-      { to: "/kiosk", label: "Start a visit", detail: "Sign in with your mobile number or continue as a guest, then speak in Tamil, Hindi or English.", Icon: MicIcon, access: "open" },
+      { to: "/kiosk", label: "Start a visit", detail: "Sign in with your mobile number, then speak in Tamil, Hindi or English.", Icon: MicIcon, access: "patient" },
       { to: "/my-visits", label: "My visits", detail: "Your tokens, rooms, emergency references and the doctor’s instructions, read aloud.", Icon: FileTextIcon, access: "patient" },
-      { to: "/kiosk?sample=paati", label: "Sample visit · Tamil", detail: "Watch Paati’s full visit play out without a microphone.", Icon: BoardIcon, access: "open" },
-      { to: "/kiosk?sample=toothache_hi", label: "Sample visit · Hindi", detail: "A toothache routed to the Dental OPD.", Icon: BoardIcon, access: "open" },
+      { to: "/kiosk?sample=paati", label: "Sample visit · Tamil", detail: "Demo visit, no login: watch Paati’s full visit play out without a microphone.", Icon: BoardIcon, access: "demo" },
+      { to: "/kiosk?sample=toothache_hi", label: "Sample visit · Hindi", detail: "Demo visit, no login: a toothache routed to the Dental OPD.", Icon: BoardIcon, access: "demo" },
     ],
     notice: "Emergency symptoms? Tell the nearest hospital staff member immediately. The kiosk will also stop and direct urgent cases.",
     noticeTone: "urgent",
@@ -116,9 +118,12 @@ const ROLES: Record<RoleId, RoleConfig> = {
     secondary: { to: "/board", label: "Open waiting-hall board" },
     menuTitle: "Hospital menu",
     menu: [
-      { to: "/desk", label: "Hospital desk", detail: "Red-flag alerts with emergency references, reviews, grievances and the decision trace.", Icon: InboxIcon, access: "staff" },
+      { to: "/desk", label: "Hospital desk", detail: "Emergency counters, red-flag alerts with references, reviews, grievances and the decision trace.", Icon: InboxIcon, access: "desk" },
+      { to: "/counter/1", label: "Emergency counter 1", detail: "Focused screen for the staff member at counter 1: the patient’s full handoff.", Icon: AlertIcon, access: "desk" },
+      { to: "/counter/2", label: "Emergency counter 2", detail: "Focused screen for the staff member at counter 2.", Icon: AlertIcon, access: "desk" },
+      { to: "/counter/3", label: "Emergency counter 3", detail: "Focused screen for the staff member at counter 3.", Icon: AlertIcon, access: "desk" },
       { to: "/board", label: "Waiting-hall board", detail: "Token calls announced in Tamil, Hindi and English. Click once to enable sound.", Icon: BoardIcon, access: "open" },
-      { to: "/kiosk?sample=chestpain_ta", label: "Emergency handoff sample", detail: "A chest-pain case stopped at intake and handed to Counter 1.", Icon: AlertIcon, access: "open" },
+      { to: "/kiosk?sample=chestpain_ta", label: "Emergency handoff sample", detail: "Demo visit, no login: a chest-pain case stopped at intake and sent to a free emergency counter.", Icon: AlertIcon, access: "demo" },
     ],
     notice: "The hospital desk preserves the decision trace so staff can see what was proposed and what rules decided.",
     noticeTone: "operations",
@@ -362,7 +367,7 @@ export default function Home() {
                               <span className="min-w-0 flex-1">
                                 <span className="flex flex-wrap items-center gap-x-2 gap-y-1">
                                   <span className="font-semibold">{label}</span>
-                                  <span className={`rounded-full px-2 py-0.5 text-[11px] font-bold ${access === "staff" ? "bg-clinical-50 text-clinical-700" : access === "patient" ? "bg-brand-50 text-brand-700" : "bg-slate-100 text-slate-700"}`}>
+                                  <span className={`rounded-full px-2 py-0.5 text-[11px] font-bold ${access === "doctor" || access === "desk" ? "bg-clinical-50 text-clinical-700" : access === "patient" ? "bg-brand-50 text-brand-700" : "bg-slate-100 text-slate-700"}`}>
                                     {ACCESS_LABEL[access]}
                                   </span>
                                 </span>

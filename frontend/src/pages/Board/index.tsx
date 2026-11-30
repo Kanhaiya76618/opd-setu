@@ -5,7 +5,7 @@ import TokenCard from "../../components/TokenCard";
 import { BellIcon, DEPT_ICONS, VolumeIcon } from "../../components/staff/icons";
 import { MotionRoot, SPRING } from "../../components/staff/motion";
 import { playChime, speakText, unlockAudio } from "../../components/staff/speech";
-import { api, DEPARTMENTS, EMERGENCY_COUNTER, type DepartmentId, type Language, type QueueItem } from "../../lib/api";
+import { api, DEPARTMENTS, type DepartmentId, type Language, type QueueItem } from "../../lib/api";
 import { useHospitalSocket } from "../../lib/ws";
 
 const DEPT_IDS = Object.keys(DEPARTMENTS) as DepartmentId[];
@@ -96,7 +96,7 @@ export default function Board() {
   const notices: { lang: Language; text: string }[] = [
     { lang: "ta", text: "அவசரம் என்றால் கவுண்டர் 1 க்குச் செல்லுங்கள்." },
     { lang: "hi", text: "आपातकाल में तुरंत काउंटर 1 पर जाइए।" },
-    { lang: "en", text: `Emergency? Go to ${EMERGENCY_COUNTER} now.` },
+    { lang: "en", text: "Emergency? Go to the emergency counter shown on your screen now." },
   ];
   const tape = [...ticker, ...notices];
   const now = new Date();

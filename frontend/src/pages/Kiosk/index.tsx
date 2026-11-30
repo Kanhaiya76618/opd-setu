@@ -107,6 +107,38 @@ export default function Kiosk() {
     if (session?.id) setKioskSessionId(session.id);
   }, [session?.id]);
 
+  // While in the emergency stage, poll the session every 2 s so "Stay where you are" turns into
+  // "Go to Counter n" the moment a counter frees. Paused while the tab is hidden.
+  const [pollOk, setPollOk] = useState(true);
+  const emergencyId = session?.stage === "emergency" ? session.id : null;
+  useEffect(() => {
+    if (!emergencyId) return;
+    let live = true;
+    const tick = () => {
+      if (document.hidden) return;
+      api.getSession(emergencyId).then(
+        (s) => {
+          if (!live) return;
+          setPollOk(true);
+          setSession((cur) =>
+            cur && cur.id === s.id && cur.stage === s.stage && cur.emergency_counter === s.emergency_counter && cur.emergency_wait_position === s.emergency_wait_position ? cur : s,
+          );
+        },
+        () => live && setPollOk(false),
+      );
+    };
+    const timer = window.setInterval(tick, 2000);
+    const onVisible = () => {
+      if (!document.hidden) tick();
+    };
+    document.addEventListener("visibilitychange", onVisible);
+    return () => {
+      live = false;
+      window.clearInterval(timer);
+      document.removeEventListener("visibilitychange", onVisible);
+    };
+  }, [emergencyId]);
+
   const applySession = useCallback((s: Session) => {
     setSession(s);
     setTurn((t) => t + 1);
@@ -115,6 +147,11 @@ export default function Kiosk() {
   const begin = useCallback(
     async (language: Language, sample?: Sample) => {
       setError(null);
+      if (!sample && !getPatientTokenNow()) {
+        // Real visits need a mobile sign-in; only the scripted demos run without one.
+        setLoginDone(false);
+        return;
+      }
       voice.halt();
       voice.setCaption("");
       voice.setNotice(null);
@@ -124,9 +161,13 @@ export default function Kiosk() {
       setCivic(null);
       try {
         applySession(await api.createSession(language, "kiosk", !!sample));
-      } catch {
-        setError(SERVER_DOWN[language]);
+      } catch (e) {
         setDemo(null);
+        if (e instanceof ApiError && e.code === "patient_login_required") {
+          setLoginDone(false);
+          return;
+        }
+        setError(SERVER_DOWN[language]);
       }
     },
     [applySession, voice],
@@ -354,7 +395,7 @@ export default function Kiosk() {
       />
     );
   } else if (stage === "emergency") {
-    body = <EmergencyScreen session={session} alarmOn={alarmOn} onMute={muteAlarm} onRestart={restart} />;
+    body = <EmergencyScreen session={session} alarmOn={alarmOn} onMute={muteAlarm} onRestart={restart} pollOk={pollOk} />;
   } else if (civic === "eligibility") {
     body = <EligibilityFlow session={session} voice={voice} onClose={() => setCivic(null)} />;
   } else if (civic === "feedback") {
@@ -628,8 +669,8 @@ function StartScreen({
       {sttBrowser && !noMic && <p className="text-center text-sm text-muted">Voice runs in your browser (Chrome, needs internet). No API keys needed.</p>}
 
       <section className="w-full rounded-3xl border-2 border-dashed border-line bg-surface p-5">
-        <h2 className="mb-1 text-lg font-bold text-muted">Demo without a microphone</h2>
-        <p className="mb-3 text-base text-muted">A scripted patient speaks every answer by itself, and the whole flow runs.</p>
+        <h2 className="mb-1 text-lg font-bold text-muted">Demo visit (no login, scripted)</h2>
+        <p className="mb-3 text-base text-muted">A scripted patient speaks every answer by itself, so the whole flow runs without a microphone. Demo visits are not saved to any patient's record.</p>
         <div className="flex flex-wrap gap-3">
           {paati && (
             <button type="button" onClick={() => onSample(paati)} className="inline-flex min-h-16 items-center gap-2 rounded-2xl bg-brand-700 px-6 py-4 text-xl font-bold text-white shadow hover:bg-brand-600">

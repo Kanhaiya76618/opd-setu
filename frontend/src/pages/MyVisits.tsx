@@ -5,7 +5,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { motion, MotionConfig } from "motion/react";
 import { Link } from "react-router-dom";
 import { api, DEPARTMENTS, SAFETY_COPY, type Language, type PatientMe, type PatientVisit } from "../lib/api";
-import { setPatientName, setPatientToken, usePatientToken } from "../lib/auth";
+import { doctorTitle, setPatientName, setPatientToken, usePatientToken } from "../lib/auth";
 import { speak, stopSpeech } from "../lib/speech";
 import { PlayIcon } from "../components/kiosk/icons";
 
@@ -46,6 +46,9 @@ function VisitCard({ v, playing, onPlay }: { v: PatientVisit; playing: boolean; 
       {(native || v.instructions_en) && (
         <div className="mt-3 rounded-2xl bg-brand-50 p-4">
           <p className="text-sm font-bold uppercase text-brand-800">Doctor's instructions</p>
+          <p className="mt-1 text-base font-semibold text-brand-900" data-testid="prescribed-by">
+            {v.approved_by_name ? `Prescribed by ${doctorTitle(v.approved_by_name)}${dept ? ` (${dept.replace(/ \(.*\)/, "")})` : ""}. ` : ""}OPD Setu's AI helps with intake only; your doctor decides your treatment.
+          </p>
           {native && <p lang={lang} className="mt-1 text-2xl leading-snug">{native}</p>}
           {v.instructions_en && <p className="mt-1 text-base text-muted">{v.instructions_en}</p>}
           <div className="mt-3 flex flex-wrap items-center gap-3">

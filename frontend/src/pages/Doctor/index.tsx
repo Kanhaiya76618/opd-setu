@@ -1,49 +1,19 @@
 import { useCallback, useEffect, useState } from "react";
 import { AnimatePresence, motion } from "motion/react";
-import { Link, Navigate, useNavigate, useParams } from "react-router-dom";
+import { Navigate, useLocation, useParams } from "react-router-dom";
 import TokenCard from "../../components/TokenCard";
 import TracePanel from "../../components/TracePanel";
-import { DEPT_ICONS, InboxIcon, PhoneCallIcon } from "../../components/staff/icons";
+import { DEPT_ICONS, InboxIcon, PhoneCallIcon, ShieldIcon } from "../../components/staff/icons";
 import { Badge, btnPrimary, Card, Connection, EmptyState, ErrorState, SkeletonRows, StaffShell, timeOf, useQueue } from "../../components/staff/ui";
-import { SPRING, fadeUp, staggerParent } from "../../components/staff/motion";
+import { SPRING } from "../../components/staff/motion";
 import { api, ApiError, DEPARTMENTS, type DepartmentId, type QueueItem, type Session } from "../../lib/api";
+import { doctorTitle, useStaffIdentity } from "../../lib/auth";
 import Consult from "./Consult";
 import PlanBuilder from "./PlanBuilder";
 import Summary from "./Summary";
 
-const DEPT_IDS = Object.keys(DEPARTMENTS) as DepartmentId[];
 const isDept = (v: string | undefined): v is DepartmentId => !!v && v in DEPARTMENTS;
 const short = (id: DepartmentId) => DEPARTMENTS[id].name.replace(/ \(.*\)/, "");
-
-function Picker() {
-  const { items } = useQueue();
-  return (
-    <StaffShell title="Doctor console" subtitle="Choose your department">
-      <motion.div variants={staggerParent(0.05)} initial="hidden" animate="show" className="grid grid-cols-2 gap-4 md:grid-cols-4">
-        {DEPT_IDS.map((id) => {
-          const Icon = DEPT_ICONS[id];
-          return (
-            <motion.div key={id} variants={fadeUp} whileHover={{ y: -4 }} whileTap={{ scale: 0.97 }} transition={SPRING}>
-            <Link
-              to={`/doctor/${id}`}
-              className="group flex h-full flex-col items-center gap-2 rounded-2xl border border-line bg-white p-6 text-center text-ink no-underline shadow-card transition hover:border-brand-600 hover:bg-brand-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-600"
-            >
-              <Icon className="size-12 text-brand-700" />
-              <span className="text-lg font-bold">{short(id)}</span>
-              <span className="rounded-full bg-slate-100 px-3 py-0.5 text-sm font-semibold text-slate-700 group-hover:bg-white">
-                {DEPARTMENTS[id].room}
-              </span>
-              <span className="text-sm text-muted tnum">
-                <b className="text-ink">{items.filter((i) => i.department === id && i.status === "waiting").length}</b> waiting
-              </span>
-            </Link>
-            </motion.div>
-          );
-        })}
-      </motion.div>
-    </StaffShell>
-  );
-}
 
 type Tab = "summary" | "consult" | "plan" | "trace";
 const TABS: [Tab, string][] = [
@@ -53,8 +23,10 @@ const TABS: [Tab, string][] = [
   ["trace", "Agent trace"],
 ];
 
-function Console({ dept }: { dept: DepartmentId }) {
-  const navigate = useNavigate();
+function Console({ dept, notice }: { dept: DepartmentId; notice?: string }) {
+  const { doctor } = useStaffIdentity();
+  const [showNotice, setShowNotice] = useState(!!notice);
+  const DeptIcon = DEPT_ICONS[dept];
   const { items, connected, error, reload } = useQueue(dept);
   const [selected, setSelected] = useState<string | null>(null);
   const [tab, setTab] = useState<Tab>("summary");
@@ -100,24 +72,25 @@ function Console({ dept }: { dept: DepartmentId }) {
     <StaffShell
       title={`${short(dept)} · ${DEPARTMENTS[dept].room}`}
       subtitle="Doctor console"
-      right={
-        <div className="flex items-center gap-3">
-          <Connection connected={connected} />
-          <select
-            aria-label="Department"
-            value={dept}
-            onChange={(e) => navigate(`/doctor/${e.target.value}`)}
-            className="rounded-lg border border-line bg-white px-2 py-1.5 text-sm"
-          >
-            {DEPT_IDS.map((id) => (
-              <option key={id} value={id}>
-                {short(id)}
-              </option>
-            ))}
-          </select>
-        </div>
-      }
+      right={<Connection connected={connected} />}
     >
+      {showNotice && notice && (
+        <div role="status" className="mb-4 flex items-center gap-3 rounded-xl border border-amber-300 bg-amber-50 px-4 py-2 text-sm text-amber-950">
+          <span className="flex-1">{notice}</span>
+          <button type="button" onClick={() => setShowNotice(false)} className="rounded px-2 py-1 font-semibold underline focus-visible:outline-2 focus-visible:outline-brand-600">Dismiss</button>
+        </div>
+      )}
+      <section aria-label="Your department" className="mb-4 flex flex-wrap items-center gap-4 rounded-2xl border border-line bg-white p-4 shadow-card">
+        <span className="grid size-14 shrink-0 place-items-center rounded-2xl bg-brand-50 text-brand-700"><DeptIcon className="size-8" /></span>
+        <div className="min-w-0 flex-1" data-testid="doctor-card">
+          <p className="text-xl font-extrabold leading-tight">{doctor ? doctorTitle(doctor.name) : "Doctor"}</p>
+          <p className="text-sm text-muted">{short(dept)} · {DEPARTMENTS[dept].room} · you see only your own department's patients</p>
+        </div>
+        <p data-testid="ai-not-doctor" className="flex max-w-xl items-start gap-2 rounded-xl bg-clinical-50 px-3 py-2 text-sm font-medium text-clinical-700">
+          <ShieldIcon className="mt-0.5 size-5 shrink-0" />
+          <span><b>The AI is not the doctor.</b> OPD Setu's AI agents only take the history, check safety and route the patient. You review, decide and prescribe.</span>
+        </p>
+      </section>
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-[21rem_minmax(0,1fr)]">
         <aside className="space-y-3">
           <button
@@ -260,7 +233,21 @@ function Console({ dept }: { dept: DepartmentId }) {
 
 export default function Doctor() {
   const { dept } = useParams();
-  if (!dept) return <Picker />;
-  if (!isDept(dept)) return <Navigate to="/doctor" replace />;
-  return <Console dept={dept} />;
+  const location = useLocation();
+  const { doctor } = useStaffIdentity();
+  const own = doctor?.department as DepartmentId | undefined;
+  if (!own || !isDept(own)) {
+    return (
+      <StaffShell title="Doctor console">
+        <ErrorState message="Your account has no department. Please log in again." />
+      </StaffShell>
+    );
+  }
+  // A doctor is locked to their own department: anything else redirects with a small notice.
+  if (dept !== own) {
+    const wrong = dept && isDept(dept) ? ` ${short(dept)} belongs to another doctor.` : "";
+    return <Navigate to={`/doctor/${own}`} replace state={{ notice: `You are logged in for ${short(own)}.${wrong} Showing your own department.` }} />;
+  }
+  const notice = (location.state as { notice?: string } | null)?.notice;
+  return <Console dept={own} notice={notice} />;
 }

@@ -3,8 +3,8 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import { Link } from "react-router-dom";
-import { usePatientToken } from "../../lib/auth";
-import { DEPARTMENTS, EMERGENCY_COUNTER, type Language, type PlanItem, type Session } from "../../lib/api";
+import { doctorTitle, usePatientToken } from "../../lib/auth";
+import { DEPARTMENTS, type Language, type PlanItem, type Session } from "../../lib/api";
 import {
   AlertIcon,
   AllergyIcon,
@@ -28,7 +28,7 @@ import {
   ShieldIcon,
 } from "./icons";
 import { BOUNCE_SPRING, EASE_OUT, PRESS_SPRING, SOFT_SPRING, itemVariants, listVariants } from "./motion";
-import { DEPT_NATIVE, STAGE_LABELS, S, roomLabel, type L3 } from "./i18n";
+import { DEPT_NATIVE, STAGE_LABELS, S, counterHead, roomLabel, type L3 } from "./i18n";
 
 /** Bilingual label: native large, English small (only when the language is not English). */
 export function Bi({ text, lang, className = "", enClass = "text-base text-muted" }: { text: L3; lang: Language; className?: string; enClass?: string }) {
@@ -323,13 +323,19 @@ export function EmergencyScreen({
   alarmOn,
   onMute,
   onRestart,
+  pollOk = true,
 }: {
   session: Session;
   alarmOn: boolean;
   onMute: () => void;
   onRestart: () => void;
+  /** False while the live check of the session is failing (network); shown, never a blank screen. */
+  pollOk?: boolean;
 }) {
   const lang = session.language;
+  const counter = session.emergency_counter ?? null;
+  const waitPos = session.emergency_wait_position ?? null;
+  const head: L3 = counter != null ? counterHead(counter) : waitPos != null ? S.emergencyStay : S.emergencyAssigning;
   const flags = session.triage?.red_flags ?? [];
   const reduce = !!useReducedMotion();
   const loggedIn = !!usePatientToken();
@@ -357,10 +363,10 @@ export function EmergencyScreen({
         >
           <AlertIcon className="size-20 sm:size-24" strokeWidth={1.8} />
         </motion.span>
-        <h1 lang={lang} className="max-w-full text-4xl font-black leading-snug sm:text-7xl">
-          {S.emergencyHead[lang]}
+        <h1 lang={lang} data-testid="emergency-head" className={`max-w-full font-black leading-snug ${counter != null ? "text-4xl sm:text-7xl" : "text-3xl sm:text-5xl"}`}>
+          {head[lang]}
         </h1>
-        {lang !== "en" && <p className="text-3xl font-bold sm:text-4xl">{S.emergencyHead.en}</p>}
+        {lang !== "en" && <p className="text-3xl font-bold sm:text-4xl">{head.en}</p>}
         {session.emergency_ref && (
           <div className="flex w-full flex-col items-center gap-1 rounded-[2rem] border-4 border-white bg-red-950/50 px-6 py-5">
             <p lang={lang} className="text-xl font-semibold sm:text-2xl">
@@ -371,28 +377,49 @@ export function EmergencyScreen({
             </p>
           </div>
         )}
-        <div className="flex w-full flex-col items-center gap-2 rounded-[2rem] bg-white px-6 py-6 text-red-900 shadow-2xl">
-          <motion.span
-            aria-hidden="true"
-            className="inline-grid"
-            animate={reduce ? undefined : { y: [0, 10, 0] }}
-            transition={{ duration: 2.4, repeat: Infinity, ease: "easeInOut" }}
-          >
-            <ArrowRightIcon className="size-12 rotate-90" strokeWidth={2.4} />
-          </motion.span>
-          <p className="text-4xl font-black leading-tight sm:text-6xl">{EMERGENCY_COUNTER}</p>
-        </div>
-        <p lang={lang} className="max-w-2xl text-2xl font-semibold leading-snug sm:text-3xl">
-          {S.emergencySub[lang]}
-        </p>
-        {lang !== "en" && <p className="-mt-3 text-xl text-white/90">{S.emergencySub.en}</p>}
-        <p lang={lang} className="max-w-2xl text-xl font-semibold leading-snug sm:text-2xl">
-          {S.emergencyShow[lang]}
-        </p>
-        {lang !== "en" && <p className="-mt-3 text-lg text-white/90">{S.emergencyShow.en}</p>}
+        {counter != null ? (
+          <div className="flex w-full flex-col items-center gap-2 rounded-[2rem] bg-white px-6 py-6 text-red-900 shadow-2xl">
+            <motion.span
+              aria-hidden="true"
+              className="inline-grid"
+              animate={reduce ? undefined : { y: [0, 10, 0] }}
+              transition={{ duration: 2.4, repeat: Infinity, ease: "easeInOut" }}
+            >
+              <ArrowRightIcon className="size-12 rotate-90" strokeWidth={2.4} />
+            </motion.span>
+            <p data-testid="emergency-counter" className="text-5xl font-black leading-tight sm:text-8xl">Counter {counter}</p>
+          </div>
+        ) : (
+          <div role="status" className="flex w-full flex-col items-center gap-2 rounded-[2rem] bg-white px-6 py-6 text-red-900 shadow-2xl">
+            <p data-testid="emergency-stay" className="text-3xl font-black leading-tight sm:text-5xl">
+              {waitPos != null ? "Stay where you are" : "Please wait here"}
+            </p>
+            {waitPos != null && (
+              <p className="text-xl font-semibold">All emergency counters are busy. You are number {waitPos} in line.</p>
+            )}
+          </div>
+        )}
+        {counter != null && (
+          <p lang={lang} className="max-w-2xl text-2xl font-semibold leading-snug sm:text-3xl">
+            {S.emergencySub[lang]}
+          </p>
+        )}
+        {counter != null && lang !== "en" && <p className="-mt-3 text-xl text-white/90">{S.emergencySub.en}</p>}
+        {counter != null && (
+          <>
+            <p lang={lang} className="max-w-2xl text-xl font-semibold leading-snug sm:text-2xl">
+              {S.emergencyShow[lang].replace(/1/g, String(counter)).replace(/१/g, String(counter))}
+            </p>
+            {lang !== "en" && <p className="-mt-3 text-lg text-white/90">{S.emergencyShow.en.replace("Counter 1", `Counter ${counter}`)}</p>}
+          </>
+        )}
         <p lang={lang} className="max-w-2xl rounded-2xl bg-white/15 px-5 py-3 text-xl font-semibold leading-snug sm:text-2xl">
           {S.emergencyNoRepeat[lang]}
           {lang !== "en" && <span className="mt-1 block text-lg font-normal text-white/90">{S.emergencyNoRepeat.en}</span>}
+        </p>
+        <p data-testid="emergency-live" role="status" className="inline-flex items-center gap-2 rounded-full bg-black/25 px-4 py-1.5 text-base font-semibold">
+          <span aria-hidden="true" className={`size-3 rounded-full ${pollOk ? "bg-emerald-300" : "bg-amber-300"} ${reduce || !pollOk ? "" : "animate-pulse"}`} />
+          {pollOk ? S.emergencyLive.en : "Reconnecting… please stay here"}
         </p>
         {told.length > 0 && (
           <div className="w-full max-w-2xl rounded-2xl border-2 border-white/60 bg-white/10 px-5 py-3 text-left">
@@ -624,6 +651,10 @@ export function TeachbackScreen({
           {session.instructions_native}
         </motion.p>
       )}
+      <p data-testid="prescribed-by" className="w-full rounded-2xl border-2 border-brand-600 bg-brand-50 px-5 py-3 text-center text-lg font-semibold text-brand-900">
+        {session.approved_by ? `Prescribed by ${doctorTitle(session.approved_by.name)}${session.triage ? ` (${DEPARTMENTS[session.triage.department].name.replace(/ \(.*\)/, "")})` : ""}. ` : "Prescribed by your hospital doctor. "}
+        OPD Setu's AI helps with intake only; your doctor decides your treatment.
+      </p>
       <div className="flex flex-wrap justify-center gap-3">
         <button type="button" onClick={onListen} className="inline-flex min-h-16 items-center gap-2 rounded-full border-2 border-brand-600 bg-white px-6 py-3 text-xl font-semibold text-brand-700 hover:bg-brand-50">
           <SpeakerIcon className={`size-7 ${speaking ? "animate-pulse" : ""}`} />

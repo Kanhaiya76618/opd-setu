@@ -1,14 +1,18 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { motion } from "motion/react";
-import { Link, useLocation } from "react-router-dom";
-import { setStaffToken, useStaffToken } from "../../lib/auth";
+import { Link, useLocation, useNavigate } from "react-router-dom";
+import { doctorTitle, setStaffToken, useStaffIdentity, useStaffToken } from "../../lib/auth";
 import { api, SAFETY_COPY, type DepartmentId, type HospitalEvent, type QueueItem } from "../../lib/api";
 import { useHospitalSocket } from "../../lib/ws";
 import { PlayIcon } from "./icons";
 import { MotionRoot, SPRING } from "./motion";
 
-const NAV: [string, string][] = [
+const NAV_DOCTOR: [string, string][] = [
   ["/doctor", "Doctor"],
+  ["/board", "Board"],
+  ["/kiosk", "Kiosk"],
+];
+const NAV_DESK: [string, string][] = [
   ["/desk", "Desk"],
   ["/board", "Board"],
   ["/kiosk", "Kiosk"],
@@ -28,6 +32,15 @@ export function StaffShell({
 }) {
   const { pathname } = useLocation();
   const staffToken = useStaffToken();
+  const { role, doctor } = useStaffIdentity();
+  const navigate = useNavigate();
+  const NAV = role === "doctor" ? NAV_DOCTOR : NAV_DESK;
+  const chip =
+    role === "doctor" && doctor
+      ? `${doctorTitle(doctor.name)} · ${doctor.department_name.replace(/ \(.*\)/, "")} · ${doctor.room}`
+      : role === "desk"
+        ? "Hospital desk"
+        : "Staff";
   return (
     <MotionRoot>
     <div className="flex min-h-dvh flex-col bg-surface">
@@ -62,16 +75,22 @@ export function StaffShell({
           </div>
           {right}
           {staffToken && (
-            <span className="flex items-center gap-2 text-sm text-muted">
-              Logged in as staff ·
+            <div className="flex flex-wrap items-center gap-2 text-sm">
+              <span data-testid="staff-chip" className="rounded-full border border-brand-600/30 bg-brand-50 px-3 py-1 font-semibold text-brand-800">{chip}</span>
+              <button type="button" onClick={() => setStaffToken(null)} className="rounded px-1.5 py-1 font-semibold text-brand-700 hover:underline focus-visible:outline-2 focus-visible:outline-brand-600">
+                Switch account
+              </button>
               <button
                 type="button"
-                onClick={() => setStaffToken(null)}
-                className="rounded font-semibold text-brand-700 hover:underline focus-visible:outline-2 focus-visible:outline-brand-600"
+                onClick={() => {
+                  setStaffToken(null);
+                  navigate("/");
+                }}
+                className="rounded px-1.5 py-1 font-semibold text-brand-700 hover:underline focus-visible:outline-2 focus-visible:outline-brand-600"
               >
                 Logout
               </button>
-            </span>
+            </div>
           )}
         </div>
       </header>

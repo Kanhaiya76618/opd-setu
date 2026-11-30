@@ -1,15 +1,14 @@
 import { useCallback, useEffect, useState } from "react";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
-import { Link } from "react-router-dom";
 import TracePanel from "../../components/TracePanel";
 import { AlertIcon, CheckIcon, DEPT_ICONS, FileTextIcon, InboxIcon, PrintIcon, RefreshIcon, ShieldIcon, VolumeIcon } from "../../components/staff/icons";
 import { FillBar, SPRING } from "../../components/staff/motion";
 import { playAlarm, unlockAudio } from "../../components/staff/speech";
+import { CountersPanel } from "../../components/staff/Counters";
 import { Badge, btnDanger, btnGhost, Card, Connection, EmptyState, ErrorState, SkeletonRows, StaffShell, timeOf, useQueue } from "../../components/staff/ui";
 import {
   api,
   DEPARTMENTS,
-  EMERGENCY_COUNTER,
   LANGUAGES,
   type DepartmentId,
   type Grievance,
@@ -65,7 +64,7 @@ function AlertCard({ a, onAck }: { a: Alert; onAck: () => void }) {
             <p><span className="text-xs font-bold uppercase text-muted">Reference</span> <span className="rounded-md bg-red-700 px-2 py-0.5 font-sans text-base font-extrabold tracking-wide text-white tnum">{a.emergency_ref}</span></p>
           )}
           {a.mobile_masked && <p><span className="text-xs font-bold uppercase text-muted">Mobile</span> <span className="font-mono">{a.mobile_masked}</span></p>}
-          <p className="font-bold">Send to {EMERGENCY_COUNTER} now</p>
+          <p className="font-bold">{a.counter != null ? `Sent to Counter ${a.counter}` : "Waiting for a free emergency counter"}</p>
           {transcript.length > 0 && (
             <div className="pt-1">
               <button type="button" className="text-sm font-semibold underline focus-visible:outline-2 focus-visible:outline-red-700" aria-expanded={showTx} onClick={() => setShowTx((v) => !v)}>
@@ -210,12 +209,13 @@ export default function Desk() {
       }
     >
       <div className="space-y-4">
+        <CountersPanel />
         <Card
           title={<span className="flex items-center gap-2">Red-flag alerts {open.length > 0 && <Badge tone="red">{open.length} open</Badge>}</span>}
           className={open.length ? "border-red-400" : ""}
         >
           {alerts.length === 0 ? (
-            <EmptyState icon={<ShieldIcon />} title="No emergencies" hint={`Patients with red flags are sent to ${EMERGENCY_COUNTER} and appear here instantly, with an alarm if sound is on.`} />
+            <EmptyState icon={<ShieldIcon />} title="No emergencies" hint={`Patients with red flags are sent to a free emergency counter and appear here instantly, with an alarm if sound is on.`} />
           ) : (
             <motion.div layout className="space-y-2">
               <AnimatePresence initial={false}>
@@ -236,7 +236,7 @@ export default function Desk() {
                 const called = mine.filter((i) => i.status === "called").length;
                 const Icon = DEPT_ICONS[id];
                 return (
-                  <Link key={id} to={`/doctor/${id}`} className="rounded-lg border border-slate-200 bg-white p-2.5 text-ink no-underline transition-all hover:-translate-y-0.5 hover:border-brand-600 hover:bg-brand-50 hover:shadow-md focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-600">
+                  <div key={id} className="rounded-lg border border-slate-200 bg-white p-2.5 text-ink">
                     <div className="flex items-center gap-1.5">
                       <Icon className="size-4 shrink-0 text-brand-700" />
                       <p className="truncate text-sm font-semibold">{DEPARTMENTS[id].name.replace(/ \(.*\)/, "")}</p>
@@ -246,7 +246,7 @@ export default function Desk() {
                       <span className={`text-3xl font-extrabold leading-none tnum ${waiting === 0 ? "text-slate-400" : ""}`}>{waiting}</span>
                       <span className="text-xs text-muted">waiting{called ? ` · ${called} in room` : ""}</span>
                     </p>
-                  </Link>
+                  </div>
                 );
               })}
             </div>
