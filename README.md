@@ -49,6 +49,7 @@ Captured from the running app with the built-in demo patients (scripted, fiction
 > - Port 8000 busy? Run `HOST_PORT=8080 docker compose up` and open http://localhost:8080.
 > - The home page banner says "Running without API keys — browser speech + rules". That is the expected, judged mode.
 > - If the voice download fails, the build still succeeds and the app uses the browser's voices.
+> - Doctor, desk and admin screens ask for the staff PIN: **2468** (set `STAFF_PIN` to change it). Patients sign in with just a mobile number (no OTP, no Aadhaar) or continue as a guest.
 > - Works on Apple Silicon and x86.
 
 ### The 60-second tour

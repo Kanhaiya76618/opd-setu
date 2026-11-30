@@ -22,7 +22,7 @@ from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, Response
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from . import db
-from .api import civic, consult, queue, sessions, speech, status, ws
+from .api import accounts, civic, consult, queue, sessions, speech, status, ws
 from .config import Settings, get_settings
 from .errors import ApiError, KeyNotSet
 from .providers.base import ProviderError
@@ -160,7 +160,7 @@ def create_app(
     )
     _install_error_handlers(app)
 
-    for module in (status, sessions, queue, consult, civic, speech, ws):
+    for module in (status, accounts, sessions, queue, consult, civic, speech, ws):
         app.include_router(module.router)
 
     _install_frontend(app, settings.frontend_dist)  # last: catch-all GET

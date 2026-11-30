@@ -49,6 +49,7 @@ class Settings(BaseModel):
     llm_provider: str = "auto"
     data_dir: Path = Path("/data")
     port: int = 8000
+    staff_pin: str = "2468"  # STAFF_PIN; the default lets the demo work with no .env
     version: str = VERSION
     llm_timeout_s: float = LLM_TIMEOUT_S
     # Not env-configurable: fixed locations inside the image (and the repo for local dev).
@@ -77,6 +78,7 @@ class Settings(BaseModel):
             llm_provider=llm_provider,
             data_dir=Path(data_dir),
             port=port,
+            staff_pin=(env.get("STAFF_PIN") or "").strip() or "2468",
         )
 
 

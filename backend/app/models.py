@@ -149,6 +149,7 @@ class Session(BaseModel):
     plan: list[PlanItem] = Field(default_factory=list)
     instructions_native: str | None = None
     teachback: TeachBack | None = None
+    emergency_ref: str | None = None  # "EM-20261130-007" once a red flag sends them to Counter 1
     created_at: str = Field(default_factory=utc_now_iso)
     updated_at: str = Field(default_factory=utc_now_iso)
 
@@ -301,6 +302,7 @@ class CreateSessionRequest(BaseModel):
 class UtteranceRequest(BaseModel):
     text: str
     source: UtteranceSource = "typed"
+    confidence: float | None = None  # speech-recognition confidence 0..1, when known
 
 
 class STTResponse(BaseModel):
@@ -363,3 +365,52 @@ class HospitalEvent(BaseModel):
 
     type: HospitalEventType
     data: dict[str, Any] = Field(default_factory=dict)
+
+
+# --------------------------------------------------------------------------- auth (section 5)
+
+
+class PatientLoginRequest(BaseModel):
+    mobile: str
+    name: str | None = None
+
+
+class PatientOut(BaseModel):
+    id: str
+    name: str | None = None
+    mobile_masked: str
+    created_at: str
+
+
+class PatientLoginResponse(BaseModel):
+    patient: PatientOut
+    token: str
+
+
+class Visit(BaseModel):
+    session_id: str
+    created_at: str
+    stage: Stage
+    department: DepartmentId | None = None
+    token: str | None = None
+    room: str | None = None
+    red_flags: list[RedFlag] = Field(default_factory=list)
+    emergency_ref: str | None = None
+    summary_en: str | None = None
+    instructions_native: str | None = None
+    instructions_en: str | None = None
+    teachback_passed: bool | None = None
+
+
+class PatientMeResponse(BaseModel):
+    patient: PatientOut
+    visits: list[Visit] = Field(default_factory=list)
+
+
+class StaffLoginRequest(BaseModel):
+    pin: str
+
+
+class StaffLoginResponse(BaseModel):
+    token: str
+    expires_at: str

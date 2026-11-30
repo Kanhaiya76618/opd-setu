@@ -4,12 +4,14 @@
     POST /api/civic/grievance      GrievanceRequest -> Grievance             (agents.civic.grievance;
                                    a repeat call with the same session_id updates that draft;
                                    publishes `grievance.created`)
-    GET  /api/civic/grievances     -> Grievance[]                            (db.list_grievances)
+    GET  /api/civic/grievances  [staff] -> Grievance[]                            (db.list_grievances)
 """
 
 from __future__ import annotations
 
-from fastapi import APIRouter, Request
+from fastapi import APIRouter, Depends, Request
+
+from ..auth import require_staff
 
 from .. import db
 from ..agents import civic
@@ -39,6 +41,6 @@ async def file_grievance(request: Request, body: GrievanceRequest) -> Grievance:
     return await civic.grievance(ctx, body.text, body.language, session)
 
 
-@router.get("/grievances", response_model=list[Grievance])
+@router.get("/grievances", response_model=list[Grievance], dependencies=[Depends(require_staff)])
 async def list_grievances() -> list[Grievance]:
     return db.list_grievances()

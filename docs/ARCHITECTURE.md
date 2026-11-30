@@ -92,24 +92,32 @@ frontend/
 
 All JSON. Errors: `{"error": "<code>", "message": "..."}`; missing key → HTTP 503 `{"error":"key_not_set","service":"translate"}`.
 
+**Auth (30 Nov).** Patients: mobile number + name, no OTP and no Aadhaar, ever; header `X-Patient-Token` (30 days). Staff: shared PIN (`STAFF_PIN`, default `2468`); header `X-Staff-Token` (12 h). Routes marked **[staff]** return 401 `{"error":"staff_login_required"}` without a valid staff token. Everything else stays open (kiosk guests, samples and judges need no login).
+
 | Method & path | Body → Response |
 |---|---|
 | `GET /api/health` | → `{"ok": true}` |
 | `GET /api/status` | → `{"providers":{"stt":"sarvam"\|"browser","tts":"sarvam"\|"piper"\|"browser","translate":"sarvam"\|"gemini"\|"openai"\|"none","llm":"gemini"\|"openai"\|"sarvam"\|"rules"},"keys":{"sarvam":bool,"gemini":bool,"openai":bool},"version":str}` |
-| `POST /api/sessions` | `{"language":"ta"\|"hi"\|"en","channel":"kiosk"}` → `Session` |
+| `POST /api/patients/login` | `{"mobile":"9876543210"\|"+919876543210","name":str}` → `{"patient": Patient, "token": str}`; same mobile = same patient; 422 `invalid_mobile` |
+| `GET /api/patients/me` | header `X-Patient-Token` → `{"patient": Patient, "visits": Visit[]}` newest first; 401 `patient_login_required` |
+| `POST /api/patients/logout` | header `X-Patient-Token`, no body → `{"ok": true}` |
+| `POST /api/staff/login` | `{"pin": str}` → `{"token", "expires_at"}`; wrong PIN → 401 `invalid_pin` (429 after repeated failures) |
+| `POST /api/sessions` | `{"language":"ta"\|"hi"\|"en","channel":"kiosk"}` → `Session`. With a valid `X-Patient-Token`: linked to the patient, `intake.name` filled, consent goes straight to `complaint` |
 | `GET /api/sessions/{id}` | → `Session` |
-| `POST /api/sessions/{id}/utterance` | `{"text":str, "source":"browser_stt"\|"server_stt"\|"typed"\|"sample"}` → `TurnResult` |
+| `POST /api/sessions/{id}/utterance` | `{"text":str, "source":"browser_stt"\|"server_stt"\|"typed"\|"sample", "confidence"?: 0..1}` → `TurnResult` (confidence < 0.6 makes a danger-question answer "unclear") |
 | `POST /api/stt` | multipart `file`, `language` → `{"text":str,"provider":"sarvam"}` or 503 key_not_set |
 | `POST /api/tts` | `{"text":str,"language":"ta"\|"hi"\|"en"}` → `audio/wav` or 503 key_not_set |
-| `GET /api/queue?department=dental` | → `QueueItem[]` (all departments if omitted) |
-| `POST /api/queue/{token}/call` | → `QueueItem` (status `called`; emits `token.called`) |
-| `GET /api/patients/{session_id}/summary` | → `DoctorSummary` |
-| `POST /api/consult/{session_id}/interpret` | `{"text":str,"from_lang":"ta"\|"hi"\|"en","to_lang":...}` → `{"text":str,"provider":str}` or 503 |
-| `POST /api/consult/{session_id}/plan` | `{"items": PlanItem[]}` → `{"instructions_native":str,"instructions_en":str}`; moves session to `teachback` |
+| `GET /api/queue?department=dental` | → `QueueItem[]` (all departments if omitted; `patient_name` is initials, "A. D.", and `summary_en` is null, unless `X-Staff-Token`) |
+| `POST /api/queue/{token}/call` **[staff]** | → `QueueItem` (status `called`; emits `token.called`) |
+| `GET /api/patients/{session_id}/summary` **[staff]** | → `DoctorSummary` |
+| `POST /api/consult/{session_id}/interpret` **[staff]** | `{"text":str,"from_lang":"ta"\|"hi"\|"en","to_lang":...}` → `{"text":str,"provider":str}` or 503 |
+| `POST /api/consult/{session_id}/plan` **[staff]** | `{"items": PlanItem[]}` → `{"instructions_native":str,"instructions_en":str}`; moves session to `teachback` |
 | `POST /api/civic/eligibility` | `{"session_id":str?, "answers":{...}}` → `EligibilityResult` |
 | `POST /api/civic/grievance` | `{"session_id":str?, "text":str, "language":...}` → `Grievance` |
-| `GET /api/civic/grievances` | → `Grievance[]` |
-| `GET /api/trace?session_id=` | → `TraceEvent[]` |
+| `GET /api/civic/grievances` **[staff]** | → `Grievance[]` |
+| `GET /api/trace?session_id=` | → `TraceEvent[]` (without `session_id`: **[staff]**) |
+| `GET /api/alerts` **[staff]** | → alert payloads, newest first (see `redflag.alert` below, plus `mobile_masked`, `transcript_native`, `ack_at`) |
+| `POST /api/alerts/{session_id}/ack` **[staff]** | → that alert with `ack_at` set |
 | `POST /api/sessions/{id}/audio` | multipart `file` (webm/ogg/wav), `turn` (int) → `{"clip_id":str}`; stored under DATA_DIR/clips |
 | `GET /api/clips/{clip_id}` | → audio bytes |
 | `GET /api/samples` | → `[{"id","language","label","utterances":[str]}]` scripted demo patients (works with no mic) |
@@ -134,8 +142,12 @@ Token    { token: "DN-012", department, room, status: "waiting"|"called"|"done",
 PlanItem { medicine, dose, morning: bool, noon: bool, night: bool, food: "before"|"after"|"any", days: number }
 TeachBack{ passed: bool, attempts: number, mismatches: string[] }
 Session  { id, language, stage, prompt: Prompt, intake: Intake, triage?: Triage, token?: Token,
-           plan: PlanItem[], instructions_native?, teachback?: TeachBack, created_at, updated_at }
+           plan: PlanItem[], instructions_native?, teachback?: TeachBack, emergency_ref?: "EM-20261130-007",
+           created_at, updated_at }
 TurnResult { session: Session, transcript: string, trace: TraceEvent[] }
+Patient  { id, name?, mobile_masked: "******3210", created_at }       (the full number is stored, never returned)
+Visit    { session_id, created_at, stage, department?, token?, room?, red_flags: RedFlag[], emergency_ref?,
+           summary_en?, instructions_native?, instructions_en?, teachback_passed?: bool }
 DoctorSummary { session_id, token, department, summary_en, fields: Intake, red_flags, transcript_native: string[] }
 QueueItem { token, department, room, session_id, patient_name?, status, summary_en?, needs_review, created_at }
 EligibilityResult { scheme: "PM-JAY"|"CMCHIS", likely_eligible: bool|null, reasons: string[], next_steps_native, next_steps_en }
@@ -148,6 +160,9 @@ TraceEvent { ts, session_id?, agent, action, input_summary, output_summary, prov
 - Evidence clips: the backend fills `Intake.extra.clips = {field: clip_id}` (fields: `complaint`, `duration`, `severity`, `medicines`, `allergies`) and `Intake.extra.clip_ids = [clip_id | null, ...]` aligned index-for-index with `Intake.transcript_native`. Uploaded clips (`POST /api/sessions/{id}/audio`, `turn` = index into `transcript_native`) are attached to the turn and to every field extracted from that turn.
 - `token.called` WS payload = `QueueItem` plus `announcements: {"ta": str, "hi": str, "en": str}` (backend owns the wording, from `clinical/prompts.py`).
 - `redflag.alert` WS payload = `{session_id, language, patient_name, red_flags, ts, card: {what, since, who}}`; `GET /api/alerts` returns recent alerts so the desk survives a reload.
+- **30 Nov:** a red flag assigns `Session.emergency_ref` (`EM-<IST date>-<per-day number>`, persisted). The emergency prompt tells the patient to go to Counter 1, show that number, and that their details are already with the staff. Stored alerts (`GET /api/alerts`) = `{session_id, emergency_ref, language, patient_name, age, mobile_masked?, red_flags, card, counter, transcript_native, ts, ack_at}`; the open `redflag.alert` WS broadcast carries the same minus `mobile_masked` and `transcript_native` (no phone numbers on the socket).
+- **30 Nov (live regression):** age is set only from a confident parse ("उम्र एक बीस साल" = 21; ambiguous → no age); a child (< 12) only from such an age or a word like बच्चा/child/குழந்தை. Child danger questions are asked only of a confident child, phrased so yes = danger; an unclear answer is asked again once, then left for staff (`needs_review`), never flagged automatically.
+- Storage: SQLite `DATA_DIR/opd_setu.db` (default `/data`, the Docker volume) and clips in `DATA_DIR/clips`. Tables are created with `CREATE TABLE IF NOT EXISTS`; new columns are added by guarded `ALTER TABLE ... ADD COLUMN`, so an existing volume keeps its rows.
 - Kiosk deep link `/kiosk?sample=paati|toothache_hi|chestpain_ta` auto-runs that sample.
 
 Departments (fixed): general → GM / Room 1, paeds → PD / Room 2, ent → EN / Room 3, dental → DN / Room 4, eye → EY / Room 5, derm → DR / Room 6, ortho → OR / Room 7, obg → OG / Room 8. Emergency → Counter 1.

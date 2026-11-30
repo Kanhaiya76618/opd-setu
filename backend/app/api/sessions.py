@@ -1,13 +1,16 @@
 """Kiosk sessions, evidence clips, demo samples, alerts and the agent trace (ARCHITECTURE s.5).
 
-    POST /api/sessions                     CreateSessionRequest -> Session
+    POST /api/sessions                     CreateSessionRequest -> Session (with a valid
+                                           X-Patient-Token: linked to that patient, name known,
+                                           consent goes straight to the complaint)
     GET  /api/sessions/{id}                -> Session
     POST /api/sessions/{id}/utterance      UtteranceRequest -> TurnResult
     POST /api/sessions/{id}/audio          multipart file + turn -> {"clip_id"}  (after consent)
     GET  /api/clips/{clip_id}              -> audio bytes
     GET  /api/samples                      -> Sample[]
-    GET  /api/alerts                       -> recent redflag.alert payloads, newest first
-    GET  /api/trace?session_id=            -> TraceEvent[]
+    GET  /api/alerts               [staff] -> recent redflag.alert payloads, newest first
+    POST /api/alerts/{session_id}/ack [staff] -> that alert with ack_at
+    GET  /api/trace?session_id=            -> TraceEvent[] (without session_id: staff only)
 """
 
 from __future__ import annotations
@@ -16,10 +19,10 @@ import re
 import uuid
 from typing import Annotated, Any
 
-from fastapi import APIRouter, File, Form, Request, UploadFile
+from fastapi import APIRouter, Depends, File, Form, Request, UploadFile
 from fastapi.responses import FileResponse
 
-from .. import db, samples
+from .. import auth, db, samples
 from ..errors import ApiError
 from ..models import (
     CreateSessionRequest,
@@ -47,7 +50,9 @@ def _clips_dir():
 
 @router.post("/sessions", response_model=Session)
 async def create_session(request: Request, body: CreateSessionRequest) -> Session:
-    return await engine.create_session(body.language, body.channel, registry=request.app.state.registry)
+    patient = auth.patient_from_request(request)
+    return await engine.create_session(body.language, body.channel, registry=request.app.state.registry,
+                                       patient=patient)
 
 
 @router.get("/sessions/{session_id}", response_model=Session)
@@ -58,7 +63,8 @@ async def get_session(session_id: str) -> Session:
 @router.post("/sessions/{session_id}/utterance", response_model=TurnResult)
 async def post_utterance(request: Request, session_id: str, body: UtteranceRequest) -> TurnResult:
     return await engine.handle_utterance(
-        session_id, body.text, body.source, registry=request.app.state.registry
+        session_id, body.text, body.source, registry=request.app.state.registry,
+        confidence=body.confidence,
     )
 
 
@@ -111,13 +117,24 @@ async def list_samples(request: Request) -> list[Sample]:
     return await samples.list_samples(request.app.state.registry)
 
 
-@router.get("/alerts")
+@router.get("/alerts", dependencies=[Depends(auth.require_staff)])
 async def list_alerts(limit: int = 50) -> list[dict[str, Any]]:
     """Recent red-flag alerts (newest first) so the desk survives a reload."""
     return db.list_alerts(limit=max(1, min(limit, 200)))
 
 
+@router.post("/alerts/{session_id}/ack", dependencies=[Depends(auth.require_staff)])
+async def ack_alert(session_id: str) -> dict[str, Any]:
+    """Counter 1 staff have the patient: mark the alert acknowledged (`ack_at`)."""
+    alert = db.ack_alert(session_id, auth.now_iso())
+    if alert is None:
+        raise ApiError(404, "not_found", f"No alert for session {session_id}")
+    return alert
+
+
 @router.get("/trace", response_model=list[TraceEvent])
-async def get_trace(session_id: str | None = None, limit: int = 500) -> list[TraceEvent]:
-    """Agent steps, oldest first; all sessions when `session_id` is omitted."""
+async def get_trace(request: Request, session_id: str | None = None, limit: int = 500) -> list[TraceEvent]:
+    """Agent steps, oldest first; all sessions (staff only) when `session_id` is omitted."""
+    if not session_id:
+        auth.require_staff(request)
     return db.list_trace(session_id=session_id, limit=max(1, min(limit, 2000)))

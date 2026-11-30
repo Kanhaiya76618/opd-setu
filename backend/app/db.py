@@ -83,7 +83,37 @@ CREATE TABLE IF NOT EXISTS alerts (
     session_id  TEXT,
     data        TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS patients (
+    id          TEXT PRIMARY KEY,
+    mobile      TEXT NOT NULL UNIQUE,
+    name        TEXT,
+    created_at  TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS patient_tokens (
+    token       TEXT PRIMARY KEY,
+    patient_id  TEXT NOT NULL,
+    created_at  TEXT NOT NULL,
+    expires_at  TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS staff_tokens (
+    token       TEXT PRIMARY KEY,
+    created_at  TEXT NOT NULL,
+    expires_at  TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS counters (
+    day    TEXT NOT NULL,
+    name   TEXT NOT NULL,
+    value  INTEGER NOT NULL,
+    PRIMARY KEY (day, name)
+);
 """
+
+# Columns added after the first deployment: (table, column, declaration). Added with a
+# guarded ALTER TABLE so an existing /data volume keeps its rows.
+_ADDED_COLUMNS = [
+    ("sessions", "patient_id", "TEXT"),
+    ("alerts", "ack_at", "TEXT"),
+]
 
 IST = timezone(timedelta(hours=5, minutes=30))  # hospital clock; India has no DST
 
@@ -138,6 +168,7 @@ def init_db(data_dir: Path | None = None) -> Path:
         conn.execute("PRAGMA foreign_keys=ON")
         _migrate(conn)
         conn.executescript(_SCHEMA)
+        _add_columns(conn)
         _conn, _db_path = conn, path
     return path
 
@@ -148,6 +179,18 @@ def _migrate(conn: sqlite3.Connection) -> None:
     if cols and "day" not in cols:
         log.warning("Upgrading the queue table to per-day tokens (old queue rows dropped)")
         conn.execute("DROP TABLE queue")
+
+
+def _add_columns(conn: sqlite3.Connection) -> None:
+    for table, column, decl in _ADDED_COLUMNS:
+        cols = {r[1] for r in conn.execute(f"PRAGMA table_info({table})").fetchall()}
+        if column not in cols:
+            try:
+                conn.execute(f"ALTER TABLE {table} ADD COLUMN {column} {decl}")
+            except sqlite3.OperationalError as exc:  # another worker added it first
+                if "duplicate column" not in str(exc).lower():
+                    raise
+    conn.execute("CREATE INDEX IF NOT EXISTS idx_sessions_patient ON sessions(patient_id, created_at)")
 
 
 def db_path() -> Path | None:
@@ -439,3 +482,121 @@ def list_alerts(limit: int = 50) -> list[dict[str, Any]]:
     with connection() as conn:
         rows = conn.execute("SELECT data FROM alerts ORDER BY id DESC LIMIT ?", (limit,)).fetchall()
     return [json.loads(r["data"]) for r in rows]
+
+
+def ack_alert(session_id: str, ack_at: str) -> dict[str, Any] | None:
+    """Mark the latest alert of a session acknowledged; returns the updated payload."""
+    with connection() as conn:
+        row = conn.execute(
+            "SELECT id, data FROM alerts WHERE session_id = ? ORDER BY id DESC LIMIT 1", (session_id,)
+        ).fetchone()
+        if row is None:
+            return None
+        payload = json.loads(row["data"])
+        payload["ack_at"] = ack_at
+        conn.execute("UPDATE alerts SET data = ?, ack_at = ? WHERE id = ?",
+                     (json.dumps(payload, ensure_ascii=False), ack_at, row["id"]))
+    return payload
+
+
+# --------------------------------------------------------------------------- counters
+
+
+def next_counter(name: str, day: str | None = None) -> int:
+    """Atomic per-day counter (e.g. emergency references): 1, 2, 3, ..."""
+    day = day or today()
+    with connection() as conn:
+        conn.execute(
+            "INSERT INTO counters (day, name, value) VALUES (?, ?, 1)"
+            " ON CONFLICT(day, name) DO UPDATE SET value = value + 1",
+            (day, name),
+        )
+        row = conn.execute("SELECT value FROM counters WHERE day = ? AND name = ?", (day, name)).fetchone()
+    return int(row["value"])
+
+
+def next_emergency_ref() -> str:
+    """EM-20261130-007: hospital date (IST) + that day's emergency number."""
+    day = today()
+    return f"EM-{day.replace('-', '')}-{next_counter('emergency', day):03d}"
+
+
+# --------------------------------------------------------------------------- patients & tokens
+
+
+def get_patient_by_mobile(mobile: str) -> dict[str, Any] | None:
+    with connection() as conn:
+        row = conn.execute("SELECT * FROM patients WHERE mobile = ?", (mobile,)).fetchone()
+    return dict(row) if row else None
+
+
+def get_patient(patient_id: str) -> dict[str, Any] | None:
+    with connection() as conn:
+        row = conn.execute("SELECT * FROM patients WHERE id = ?", (patient_id,)).fetchone()
+    return dict(row) if row else None
+
+
+def upsert_patient(patient_id: str, mobile: str, name: str | None, created_at: str) -> dict[str, Any]:
+    """Create the patient for `mobile`, or update the name of the existing one."""
+    with connection() as conn:
+        conn.execute(
+            "INSERT INTO patients (id, mobile, name, created_at) VALUES (?, ?, ?, ?)"
+            " ON CONFLICT(mobile) DO UPDATE SET name = COALESCE(excluded.name, patients.name)",
+            (patient_id, mobile, name, created_at),
+        )
+        row = conn.execute("SELECT * FROM patients WHERE mobile = ?", (mobile,)).fetchone()
+    return dict(row)
+
+
+def add_patient_token(token: str, patient_id: str, created_at: str, expires_at: str) -> None:
+    with connection() as conn:
+        conn.execute("INSERT INTO patient_tokens (token, patient_id, created_at, expires_at)"
+                     " VALUES (?, ?, ?, ?)", (token, patient_id, created_at, expires_at))
+
+
+def patient_for_token(token: str, now: str) -> dict[str, Any] | None:
+    with connection() as conn:
+        row = conn.execute(
+            "SELECT p.* FROM patient_tokens t JOIN patients p ON p.id = t.patient_id"
+            " WHERE t.token = ? AND t.expires_at > ?", (token, now)
+        ).fetchone()
+    return dict(row) if row else None
+
+
+def delete_patient_token(token: str) -> None:
+    with connection() as conn:
+        conn.execute("DELETE FROM patient_tokens WHERE token = ?", (token,))
+
+
+def add_staff_token(token: str, created_at: str, expires_at: str) -> None:
+    with connection() as conn:
+        conn.execute("DELETE FROM staff_tokens WHERE expires_at <= ?", (created_at,))
+        conn.execute("INSERT INTO staff_tokens (token, created_at, expires_at) VALUES (?, ?, ?)",
+                     (token, created_at, expires_at))
+
+
+def staff_token_valid(token: str, now: str) -> bool:
+    with connection() as conn:
+        row = conn.execute("SELECT 1 FROM staff_tokens WHERE token = ? AND expires_at > ?",
+                           (token, now)).fetchone()
+    return row is not None
+
+
+def link_session_patient(session_id: str, patient_id: str) -> None:
+    with connection() as conn:
+        conn.execute("UPDATE sessions SET patient_id = ? WHERE id = ?", (patient_id, session_id))
+
+
+def session_patient_id(session_id: str) -> str | None:
+    with connection() as conn:
+        row = conn.execute("SELECT patient_id FROM sessions WHERE id = ?", (session_id,)).fetchone()
+    return row["patient_id"] if row else None
+
+
+def list_patient_sessions(patient_id: str, limit: int = 50) -> list[Session]:
+    with connection() as conn:
+        rows = conn.execute(
+            "SELECT data FROM sessions WHERE patient_id = ? ORDER BY created_at DESC, rowid DESC LIMIT ?",
+            (patient_id, limit),
+        ).fetchall()
+    return [Session.model_validate_json(r["data"]) for r in rows]

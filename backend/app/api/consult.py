@@ -1,5 +1,7 @@
 """Doctor console: summary, live interpretation, prescription plan (ARCHITECTURE section 5).
 
+Every route needs the `X-Staff-Token` header (401 staff_login_required otherwise).
+
     GET  /api/patients/{session_id}/summary     -> DoctorSummary         (agents.summary)
     POST /api/consult/{session_id}/interpret    InterpretRequest -> InterpretResponse,
                                                 or 503 key_not_set     (agents.interpreter)
@@ -9,7 +11,9 @@
 
 from __future__ import annotations
 
-from fastapi import APIRouter, Request
+from fastapi import APIRouter, Depends, Request
+
+from ..auth import require_staff
 
 from ..agents import interpreter
 from ..models import (
@@ -22,7 +26,7 @@ from ..models import (
 from ..orchestrator import engine
 from ..orchestrator.trace import AgentContext
 
-router = APIRouter(prefix="/api", tags=["consult"])
+router = APIRouter(prefix="/api", tags=["consult"], dependencies=[Depends(require_staff)])
 
 
 @router.get("/patients/{session_id}/summary", response_model=DoctorSummary)

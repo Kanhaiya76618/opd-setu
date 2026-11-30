@@ -3,6 +3,8 @@ failure -> ProviderError, keys never in errors, and the keyed API paths with fal
 
 from __future__ import annotations
 
+from conftest import staff_login
+
 import asyncio
 import base64
 import io
@@ -151,6 +153,7 @@ def test_failures_raise_provider_error_without_key(mock_http) -> None:
 def sarvam_client(tmp_path: Path) -> Iterator[TestClient]:
     settings = Settings.from_env({"DATA_DIR": str(tmp_path), "SARVAM_API_KEY": KEY})
     with TestClient(create_app(settings, ProviderRegistry(settings, piper_available=False))) as c:
+        staff_login(c)
         yield c
 
 
@@ -199,6 +202,7 @@ def test_tts_falls_back_from_sarvam_to_piper(mock_http, tmp_path: Path, monkeypa
     settings = Settings(data_dir=tmp_path, sarvam_api_key=KEY, piper_voices_dir=voices)
     registry = ProviderRegistry(settings, piper_available=True)
     with TestClient(create_app(settings, registry)) as client:
+        staff_login(client)
         r = client.post("/api/tts", json={"text": "வணக்கம் பாட்டி", "language": "ta"})
         assert r.status_code == 200 and r.headers["x-tts-provider"] == "piper"
         trace = client.get("/api/trace").json()
@@ -215,6 +219,7 @@ def test_piper_only_without_keys(tmp_path: Path, monkeypatch) -> None:
     monkeypatch.setattr(piper, "_synthesize_sync", lambda path, text: wav_bytes())
     settings = Settings(data_dir=tmp_path, piper_voices_dir=voices)
     with TestClient(create_app(settings, ProviderRegistry(settings, piper_available=True))) as c:
+        staff_login(c)
         assert c.get("/api/status").json()["providers"]["tts"] == "piper"
         r = c.post("/api/tts", json={"text": "नमस्ते", "language": "hi"})
         assert r.status_code == 200 and r.content[:4] == b"RIFF"

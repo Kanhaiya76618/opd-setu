@@ -49,6 +49,7 @@ from .. import db
 from ..agents import followup, redflags, summary, teachback, triage
 from ..agents import intake as intake_agent
 from ..clinical.departments import DEPARTMENTS, EMERGENCY_COUNTER
+from ..clinical.followups import DANGER_IDS
 from ..errors import ApiError
 from ..models import (
     DepartmentId,
@@ -84,7 +85,12 @@ SAFETY_COPY_EN = "OPD Setu does not diagnose or prescribe. Research prototype, n
 ENGINE_KEYS = {
     "consent", "asked", "current_question", "answers", "none_fields", "dept_guess", "turns",
     "clip_ids", "clips", "corrections", "channel", "awaiting_correction", "consent_ts",
+    "reasked", "unclear_answers", "patient_id",
 }
+# Danger yes/no answers: these words may surround a bare yes/no without changing it.
+_YES_NO_FILLER = {"जी", "ji", "है", "hai", "हैं", "hain", "sir", "madam", "सर", "मैडम", "तो", "to",
+                  "please", "बिल्कुल", "बिलकुल", "bilkul", "ங்க", "sir.", "है।", "हैं।"}
+MIN_STT_CONFIDENCE = 0.6
 # Intake field -> evidence-clip key (contract: complaint, duration, severity, medicines, allergies)
 CLIP_FIELDS = {
     "complaint_text": "complaint", "symptoms": "complaint", "duration_days": "duration",
@@ -151,12 +157,12 @@ TEXTS: dict[str, dict[str, str]] = {
         "number on the screen. Next time, the ABHA 'Scan & Share' QR code gets you a token faster.",
     },
     "emergency": {
-        "ta": "இந்த அறிகுறிகளுக்கு உடனே அவசர சிகிச்சை தேவை. இப்போதே கவுண்டர் 1 (அவசரப் பிரிவு)க்குச் "
-        "செல்லுங்கள். ஊழியர்களுக்குத் தகவல் அனுப்புகிறேன்.",
-        "hi": "इन लक्षणों के लिए अभी आपातकालीन इलाज ज़रूरी है। तुरंत काउंटर 1 (इमरजेंसी) पर जाइए। "
-        "मैं स्टाफ़ को सूचना दे रही हूँ।",
-        "en": "These signs need emergency care now. Please go to Counter 1 (Casualty) straight "
-        "away. I am alerting the staff.",
+        "ta": "இதுக்கு உடனே கவனிப்பு தேவை. இப்பவே கவுண்டர் 1-க்கு போய் இந்த எண்ணைக் காட்டுங்க: {ref}. "
+        "உங்க விவரங்கள் ஏற்கனவே ஊழியர்களிடம் இருக்கு, எதையும் திரும்ப சொல்ல வேண்டாம்.",
+        "hi": "इसमें तुरंत देखभाल चाहिए। अभी काउंटर 1 पर जाइए और यह नंबर दिखाइए: {ref}। आपकी जानकारी "
+        "पहले से स्टाफ़ के पास है, आपको कुछ भी दोबारा बताने की ज़रूरत नहीं है।",
+        "en": "This needs urgent attention. Go to Counter 1 now and show this number: {ref}. Your "
+        "details are already with the staff, you do not need to repeat anything.",
     },
     "consent_declined": {
         "ta": "பரவாயில்லை. எதையும் பதிவு செய்யவில்லை. பதிவு கவுண்டரில் ஊழியர்கள் உதவுவார்கள்.",
@@ -546,21 +552,29 @@ def _new_session_id() -> str:
 
 async def create_session(
     language: Language, channel: str = "kiosk", *, registry: ProviderRegistry | None = None,
-    fx: Effects | None = None,
+    fx: Effects | None = None, patient: dict[str, Any] | None = None,
 ) -> Session:
-    """`POST /api/sessions`: new session at stage "consent" with the consent prompt."""
+    """`POST /api/sessions`: new session at stage "consent" with the consent prompt.
+
+    A signed-in `patient` (row from `db.patients`) is linked to the session and their name is
+    already known, so consent goes straight to the complaint."""
     fx = fx or Effects()
+    extra: dict[str, Any] = {"channel": channel}
+    if patient:
+        extra["patient_id"] = patient["id"]
     session = Session(
         id=_new_session_id(),
         language=language,
         stage="consent",
         prompt=make_prompt("consent", language, expects="yes_no"),
-        intake=Intake(extra={"channel": channel}),
+        intake=Intake(name=(patient or {}).get("name") or None, extra=extra),
     )
     ctx = AgentContext(session=session, providers=registry or get_registry(), record=fx.live)
     ctx.trace(AGENT, "create_session", f"lang={language} channel={channel}", "stage=consent",
               "rules", "rules", 0.0)
     fx.save(session)
+    if patient and fx.live:
+        db.link_session_patient(session.id, patient["id"])
     return session
 
 
@@ -573,7 +587,7 @@ def get_session_or_404(session_id: str) -> Session:
 
 async def handle_utterance(
     session_id: str, text: str, source: UtteranceSource, *,
-    registry: ProviderRegistry | None = None,
+    registry: ProviderRegistry | None = None, confidence: float | None = None,
 ) -> TurnResult:
     """`POST /api/sessions/{id}/utterance`: advance the stage machine by one patient turn."""
     text = scrub(" ".join((text or "").split()))
@@ -587,12 +601,13 @@ async def handle_utterance(
     async with _lock_for(session_id):
         session = get_session_or_404(session_id)
         ctx = AgentContext(session=session, providers=registry)
-        await run_turn(ctx, session, text, source, Effects())
+        await run_turn(ctx, session, text, source, Effects(), confidence=confidence)
         return TurnResult(session=session, transcript=text, trace=ctx.events)
 
 
 async def run_turn(
-    ctx: AgentContext, s: Session, text: str, source: UtteranceSource, fx: Effects
+    ctx: AgentContext, s: Session, text: str, source: UtteranceSource, fx: Effects,
+    confidence: float | None = None,
 ) -> None:
     """One patient turn on an in-memory session (live or dry run)."""
     sw = Stopwatch()
@@ -604,7 +619,7 @@ async def run_turn(
     s.intake.transcript_native.append(text)
     extra["clip_ids"].append(None)
     extra["turns"].append({"stage": stage_before, "question": (current or {}).get("id"),
-                           "source": source, "fields": []})
+                           "source": source, "fields": [], "confidence": confidence})
     before = _snapshot(s.intake)
 
     if s.stage in PRE_TOKEN:
@@ -634,6 +649,12 @@ async def _consent(ctx: AgentContext, s: Session, text: str, fx: Effects) -> Non
     if rules.is_yes(text, s.language):
         extra["consent"] = True
         extra["consent_ts"] = utc_now_iso()
+        if extra.get("patient_id") and s.intake.name:  # signed in: name already known
+            s.stage = "complaint"
+            s.prompt = make_prompt("ask_complaint", s.language, name=s.intake.name)
+            ctx.trace(AGENT, "consent", "spoken consent", "given -> complaint (signed-in patient)",
+                      "rules", "rules", 0.0)
+            return
         s.stage = "name"
         s.prompt = make_prompt("ask_name", s.language)
         ctx.trace(AGENT, "consent", "spoken consent", "given -> name", "rules", "rules", 0.0)
@@ -665,7 +686,7 @@ async def _name(ctx: AgentContext, s: Session, text: str, fx: Effects) -> None:
     if delta.name is None:
         delta.name = guess_name(text)
     if delta.age is None:
-        delta.age = rules.parse_age(text, s.language)
+        delta.age = rules.parse_age(text, s.language, asked=True)
     _apply(s, delta, allow_name=True, allow_complaint=False)
     if not s.intake.name:
         s.prompt = make_prompt("ask_name", s.language, prefix="sorry")
@@ -692,6 +713,10 @@ async def _followup_answer(ctx: AgentContext, s: Session, text: str, fx: Effects
     current = extra.get("current_question") or {}
     qid, field = current.get("id", "?"), current.get("field", "")
     extra["answers"][qid] = text
+    if qid in DANGER_IDS and field.startswith("extra."):
+        confidence = (extra["turns"][-1] if extra["turns"] else {}).get("confidence")
+        await _danger_answer(ctx, s, text, qid, field[6:], confidence, fx)
+        return
     delta = await _extract(ctx, s, text)
     no = rules.is_no(text, s.language)
     if field == "duration_days" and delta.duration_days is None:
@@ -717,6 +742,71 @@ async def _followup_answer(ctx: AgentContext, s: Session, text: str, fx: Effects
     _apply(s, delta, allow_name=False, allow_complaint=False)
     # Cross-utterance combinations (e.g. pregnant + bleeding): re-run the gate on everything.
     if any(getattr(s.intake, k) != v for k, v in previous.items()):
+        flags = await _check_flags(ctx, s, " . ".join(s.intake.transcript_native))
+        if flags:
+            await _enter_emergency(ctx, s, flags, fx)
+            return
+    await _ask_next(ctx, s)
+
+
+def strict_yes_no(text: str, lang: Language, confidence: float | None = None) -> bool | None:
+    """Answer to a danger question: True (yes, danger present), False (no) or None (unclear).
+
+    Only a bare yes or a bare no counts (fillers like "जी" allowed). Anything longer, both
+    words, neither word, or a low speech-recognition confidence is unclear: "नहीं पी पा रहा"
+    to "Is the child unable to drink?" must not be read as "no danger".
+    """
+    if confidence is not None and confidence < MIN_STT_CONFIDENCE:
+        return None
+    rules.is_yes("", lang)  # make sure the lexicon's yes/no words are merged in
+    toks = [t.strip(".") for t in rules.tokens(text)]
+    if not toks or not _only_yes_no(text):
+        return None
+    yes = any(t in rules.YES_WORDS and t not in _YES_NO_FILLER for t in toks)
+    no = any(t in rules.NO_WORDS for t in toks)
+    if yes == no:
+        return None
+    return yes
+
+
+def _only_yes_no(text: str) -> bool:
+    for tok in rules.tokens(text):
+        tok = tok.strip(".")
+        if tok and tok not in rules.YES_WORDS and tok not in rules.NO_WORDS and tok not in _YES_NO_FILLER:
+            return False
+    return True
+
+
+async def _danger_answer(
+    ctx: AgentContext, s: Session, text: str, qid: str, key: str, confidence: float | None,
+    fx: Effects,
+) -> None:
+    """Danger follow-up: a clear yes raises the flag, a clear no clears it, an unclear answer
+    is asked again once and then left for staff (needs_review), never flagged automatically."""
+    extra = s.intake.extra
+    verdict = strict_yes_no(text, s.language, confidence)
+    if verdict is None:
+        reasked: list[str] = extra.setdefault("reasked", [])
+        if qid not in reasked:
+            reasked.append(qid)
+            s.prompt = Prompt(
+                text_native=f"{text_for('sorry', s.language)} {text_for('danger_reask', s.language)} "
+                f"{s.prompt.text_native}",
+                text_en=f"{text_for('sorry', 'en')} {text_for('danger_reask', 'en')} {s.prompt.text_en}",
+                expects="yes_no",
+            )
+            ctx.trace(AGENT, "danger_unclear", f"{qid}: {text[:60]}", "ask again once", "rules", "rules", 0.0)
+            return
+        unclear: list[str] = extra.setdefault("unclear_answers", [])
+        if qid not in unclear:
+            unclear.append(qid)
+        ctx.trace(AGENT, "danger_unclear", f"{qid}: {text[:60]}",
+                  "still unclear -> no flag, needs staff review", "rules", "rules", 0.0)
+        await _ask_next(ctx, s)
+        return
+    extra[key] = verdict
+    ctx.trace(AGENT, "danger_answer", qid, "yes" if verdict else "no", "rules", "rules", 0.0)
+    if verdict:
         flags = await _check_flags(ctx, s, " . ".join(s.intake.transcript_native))
         if flags:
             await _enter_emergency(ctx, s, flags, fx)
@@ -797,6 +887,11 @@ async def _confirm(ctx: AgentContext, s: Session, fx: Effects) -> None:
     if result.red_flags:  # an LLM may add flags, never remove them
         await _enter_emergency(ctx, s, result.red_flags, fx)
         return
+    unclear = s.intake.extra.get("unclear_answers") or []
+    if unclear:
+        result.needs_review = True
+        result.reasons.append("Unclear answer to danger question(s): " + ", ".join(unclear)
+                              + "; staff please ask again (no flag raised automatically)")
     s.triage = result
     await _issue_token(ctx, s, fx)
 
@@ -841,11 +936,16 @@ async def _enter_emergency(
         red_flags=flags,
     )
     s.intake.extra.pop("current_question", None)
-    s.prompt = make_prompt("emergency", s.language, expects="none")
+    if fx.live and not s.emergency_ref:
+        s.emergency_ref = db.next_emergency_ref()
+    s.prompt = make_prompt("emergency", s.language, expects="none", ref=s.emergency_ref or "")
     alert = redflag_alert(s)
     if fx.live:
         db.add_alert(alert)
-        fx.publish("redflag.alert", alert)
+        # The open hospital socket gets no phone number and no transcript; the desk loads
+        # the full card from GET /api/alerts (staff).
+        fx.publish("redflag.alert", {k: v for k, v in alert.items()
+                                     if k not in ("mobile_masked", "transcript_native")})
     ctx.trace("RedFlagGate", "emergency", ", ".join(f.code for f in flags),
               f"{EMERGENCY_COUNTER} + redflag.alert (rules only)", "rules", "rules", sw.ms)
 
@@ -866,15 +966,27 @@ def redflag_alert(s: Session) -> dict[str, Any]:
         "since": since,
         "who": f"{i.name or 'Unnamed'}, {age}, speaks {lang_name} -> send to {EMERGENCY_COUNTER}",
     }
+    mobile_masked = None
+    patient_id = i.extra.get("patient_id")
+    if patient_id:
+        patient = db.get_patient(patient_id)
+        if patient:
+            from ..auth import mask_mobile
+
+            mobile_masked = mask_mobile(patient["mobile"])
     return {
         "session_id": s.id,
+        "emergency_ref": s.emergency_ref,
         "language": s.language,
         "patient_name": i.name,
         "age": i.age,
+        "mobile_masked": mobile_masked,
         "red_flags": [f.model_dump() for f in flags],
         "card": card,
         "counter": EMERGENCY_COUNTER,
+        "transcript_native": list(i.transcript_native),
         "ts": utc_now_iso(),
+        "ack_at": None,
     }
 
 
@@ -924,6 +1036,8 @@ def fallback_summary(s: Session) -> DoctorSummary:
         f"Allergies: {', '.join(i.allergies)}" if i.allergies else
         ("Allergies: none reported" if "allergies" in none_fields else "Allergies: not asked"),
         f"RED FLAGS: {', '.join(f.label_en for f in flags)}" if flags else "Red flags: none",
+        "Note (Eye): headache worse with screen use / looking: consider an Eye OPD check"
+        if "headache" in i.symptoms and i.extra.get("headache_screen_related") else "",
         SAFETY_COPY_EN,
     ]
     return DoctorSummary(
