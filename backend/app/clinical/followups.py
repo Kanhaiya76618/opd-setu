@@ -29,6 +29,7 @@ class FollowUpSpec:
     departments: tuple[DepartmentId, ...] = ()  # empty = asked for everyone
     needs_symptoms: tuple[str, ...] = ()  # asked only if one of these symptoms is present
     danger: bool = False  # "yes" raises a red flag at the gate
+    child_only: bool = False  # asked only when the patient is confidently a child
 
 
 # word key (lexicon.AMBIGUOUS_WORDS) -> clarifying question
@@ -76,10 +77,13 @@ SPECIALTY_FOLLOWUPS = [
     FollowUpSpec("obg_bleeding", "extra.obg_bleeding", "yes_no", ("obg",), danger=True),
     FollowUpSpec("obg_baby_moving_less", "extra.obg_baby_moving_less", "yes_no", ("obg",), danger=True),
     # Paediatrics (WHO IMCI general danger signs, asked so that "yes" = danger)
-    FollowUpSpec("child_cannot_drink", "extra.child_cannot_drink", "yes_no", ("paeds",), danger=True),
-    FollowUpSpec("child_vomits_all", "extra.child_vomits_all", "yes_no", ("paeds",), danger=True),
-    FollowUpSpec("child_fits", "extra.child_fits", "yes_no", ("paeds",), danger=True),
-    FollowUpSpec("child_very_sleepy", "extra.child_very_sleepy", "yes_no", ("paeds",), danger=True),
+    FollowUpSpec("child_cannot_drink", "extra.child_cannot_drink", "yes_no", ("paeds",), danger=True, child_only=True),
+    FollowUpSpec("child_vomits_all", "extra.child_vomits_all", "yes_no", ("paeds",), danger=True, child_only=True),
+    FollowUpSpec("child_fits", "extra.child_fits", "yes_no", ("paeds",), danger=True, child_only=True),
+    FollowUpSpec("child_very_sleepy", "extra.child_very_sleepy", "yes_no", ("paeds",), danger=True, child_only=True),
 ]
 
 ALL_FOLLOWUPS = [*CLARIFYING_FOLLOWUPS.values(), *CORE_FOLLOWUPS, *SPECIALTY_FOLLOWUPS]
+
+DANGER_IDS = frozenset(spec.id for spec in ALL_FOLLOWUPS if spec.danger)
+SPECS_BY_ID = {spec.id: spec for spec in ALL_FOLLOWUPS}

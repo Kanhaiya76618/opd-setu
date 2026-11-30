@@ -22,15 +22,18 @@ from ..providers import rules
 
 _PREGNANT = ["pregnant", "pregnancy", "karpam", "karppam", "கர்ப்ப", "garbh", "गर्भ", "pet se", "पेट से", "maasama irukken"]
 _NOT_PREGNANT = ["not pregnant", "karpam illa", "karppam illa", "கர்ப்பம் இல்லை", "pregnant nahi", "garbhvati nahi", "गर्भवती नहीं"]
-_CHILD_WORDS = ["kuzhandhai", "kuzhanthai", "குழந்தை", "paiyan", "ponnu", "bachcha", "bachchi", "बच्चा", "बच्ची", "beta", "beti", "my son", "my daughter", "child"]
+# Only words that clearly mean "a child" (not "beta"/"ponnu", which are also said to adults).
+# "my son/daughter" alone says nothing about age: it counts only with a stated age
+# (`rules.parse_relation_age`). A child is never inferred from a stray number.
+_CHILD_WORDS = ["kuzhandhai", "kuzhanthai", "குழந்தை", "bachcha", "bachchi", "बच्चा", "बच्ची", "child", "baby"]
 _NAME_PATTERNS = [
     r"(?:my name is|i am|name is|this is)\s+([A-Za-z][A-Za-z.]+(?:\s+[A-Za-z][A-Za-z.]+)?)",
     r"(?:mera naam|naam)\s+([A-Za-z]+)",
-    r"(?:मेरा नाम|नाम)\s+([ऀ-ॿ]+)",
+    r"(?:मेरा नाम|नाम)\s+([ऀ-ॿ]+(?:\s+[ऀ-ॿ]+)?)",
     r"(?:en peyar|en per|en pēr|peyar|per)\s+([A-Za-z]+)",
     r"(?:என் பெயர்|என் பேர்|பெயர்|பேரு|பேர்)\s+([஀-௿]+)",
 ]
-_NAME_STOP = {"hai", "है", "irukku", "age", "vayasu", "umar", "என்ன"}
+_NAME_STOP = {"hai", "है", "irukku", "age", "vayasu", "umar", "என்ன", "उम्र", "और", "मेरी", "मेरा", "हूँ", "हूं"}
 _NUMBER_SCALE = re.compile(r"(\d+(?:\.\d+)?)\s*(?:/|out of|में से|il)\s*(5|10)\b")
 _AGE_MARKERS = (
     "age", "aged", "year", "yr", "vayas", "vayasu", "vayadh", "வயச", "வயது",
@@ -100,8 +103,14 @@ def _name(text: str) -> str | None:
     for pattern in _NAME_PATTERNS:
         m = re.search(pattern, text, flags=re.IGNORECASE)
         if m:
-            name = m.group(1).strip(" .,।")
-            if name.lower() not in _NAME_STOP:
+            words = m.group(1).strip(" .,।").split()
+            kept = []
+            for word in words:
+                if word.lower() in _NAME_STOP:
+                    break
+                kept.append(word)
+            name = " ".join(kept)
+            if name and name.lower() not in _NAME_STOP:
                 return name[:1].upper() + name[1:] if name.isascii() else name
     return None
 
@@ -118,13 +127,18 @@ def rule_delta(text: str, stage: str | None = None, question: str | None = None)
     d.symptoms, d.body_site = _symptoms(text)
     negated = lexicon.has_negation(text)
 
-    d.age = rules.parse_age(lexicon.normalise(text))
+    d.age = rules.parse_age(lexicon.normalise(text), asked=stage == "name")
+    if d.age is None:
+        d.age = rules.parse_relation_age(lexicon.normalise(text))
     d.duration_days = _duration(text)
     d.severity_1to5 = _severity(text, question == "severity")
     if d.age is not None:
         d.age_group = rules.age_group(d.age)  # type: ignore[assignment]
     elif lexicon.find_any(text, _CHILD_WORDS) and stage in (None, "name", "complaint"):
         d.age_group = "child"
+
+    if "headache" in d.symptoms and lexicon.find_any(text, lexicon.SCREEN_LOOKING_WORDS):
+        d.extra["headache_screen_related"] = True
 
     for med, forms in lexicon.MEDICINES.items():
         if lexicon.find_any(text, forms):
@@ -148,7 +162,8 @@ def rule_delta(text: str, stage: str | None = None, question: str | None = None)
         if found:
             d.extra["chronic_illness"] = ", ".join(found)
         elif not negated:
-            d.extra["chronic_illness"] = text.strip()[:120]
+            bare_yes = rules.is_yes(text) and len(rules.tokens(text)) <= 3
+            d.extra["chronic_illness"] = "yes (not specified; please ask)" if bare_yes else text.strip()[:120]
     elif question == "eye_one_or_both":
         both = lexicon.find_any(text, ["both", "rendu", "ரெண்டு", "dono", "दोनों", "donon"])
         d.extra["eye_one_or_both"] = "both eyes" if both else text.strip()[:60]

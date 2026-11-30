@@ -11,6 +11,7 @@ Never calls an LLM: an LLM can never clear or suppress a flag.
 
 from __future__ import annotations
 
+from ..clinical.departments import PAEDS_AGE_CUTOFF
 from ..clinical.lexicon import matches, normalise
 from ..clinical.redflags_data import RED_FLAG_RULES, RULES_VERSION, matches_pattern, negated
 from ..models import Intake, RedFlag
@@ -19,7 +20,7 @@ from ..providers import rules
 
 
 _PREGNANT_WORDS = ["pregnant", "pregnancy", "karpam", "karppam", "கர்ப்ப", "garbh", "गर्भ", "pet se"]
-_CHILD_WORDS = ["child", "baby", "my son", "my daughter", "kuzhandhai", "kuzhanthai", "குழந்தை", "paiyan", "bachcha",
+_CHILD_WORDS = ["child", "baby", "my son", "my daughter", "kuzhandhai", "kuzhanthai", "குழந்தை", "bachcha",
                 "bachchi", "बच्चा", "बच्ची", "बच्चे", "navjaat"]
 
 
@@ -29,7 +30,7 @@ def _context(text: str, intake: Intake) -> tuple[bool, bool]:
     pregnant = intake.pregnant is True or (intake.pregnant is None and any(
         matches(text, w) and not negated(text, w) for w in _PREGNANT_WORDS))
     age = intake.age if intake.age is not None else rules.parse_age(normalise(text))
-    child = intake.age_group == "child" or (age is not None and age < 14) or (
+    child = intake.age_group == "child" or (age is not None and age < PAEDS_AGE_CUTOFF) or (
         intake.age is None and intake.age_group is None and any(matches(text, w) for w in _CHILD_WORDS))
     return pregnant, child
 

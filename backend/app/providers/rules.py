@@ -142,6 +142,26 @@ _UNITS: dict[str, float] = {
     "सात": 7, "आठ": 8, "नौ": 9, "दस": 10, "पंद्रह": 15, "बीस": 20, "तीस": 30,
     "चालीस": 40, "पचास": 50, "साठ": 60, "सत्तर": 70, "अस्सी": 80, "नब्बे": 90,
     "डेढ़": 1.5, "ढाई": 2.5, "आधा": 0.5,
+    # English teens
+    "thirteen": 13, "fourteen": 14, "sixteen": 16, "seventeen": 17, "eighteen": 18, "nineteen": 19,
+    # Tamil teens
+    "பதினொன்று": 11, "பன்னிரண்டு": 12, "பதிமூன்று": 13, "பதினான்கு": 14, "பதினாறு": 16,
+    "பதினேழு": 17, "பதினெட்டு": 18, "பத்தொன்பது": 19,
+    # Hindi 11-99 (ages are often said this way: "इक्कीस साल")
+    "ग्यारह": 11, "बारह": 12, "तेरह": 13, "चौदह": 14, "सोलह": 16, "सत्रह": 17, "अठारह": 18,
+    "उन्नीस": 19, "इक्कीस": 21, "बाईस": 22, "तेईस": 23, "चौबीस": 24, "पच्चीस": 25, "छब्बीस": 26,
+    "सत्ताईस": 27, "अट्ठाईस": 28, "उनतीस": 29, "इकतीस": 31, "बत्तीस": 32, "तैंतीस": 33,
+    "चौंतीस": 34, "पैंतीस": 35, "छत्तीस": 36, "सैंतीस": 37, "अड़तीस": 38, "उनतालीस": 39,
+    "इकतालीस": 41, "बयालीस": 42, "तैंतालीस": 43, "चवालीस": 44, "पैंतालीस": 45, "छियालीस": 46,
+    "सैंतालीस": 47, "अड़तालीस": 48, "उनचास": 49, "इक्यावन": 51, "बावन": 52, "तिरपन": 53,
+    "चौवन": 54, "पचपन": 55, "छप्पन": 56, "सत्तावन": 57, "अट्ठावन": 58, "उनसठ": 59, "इकसठ": 61,
+    "बासठ": 62, "तिरसठ": 63, "चौंसठ": 64, "पैंसठ": 65, "छियासठ": 66, "सड़सठ": 67, "अड़सठ": 68,
+    "उनहत्तर": 69, "इकहत्तर": 71, "बहत्तर": 72, "तिहत्तर": 73, "चौहत्तर": 74, "पचहत्तर": 75,
+    "छिहत्तर": 76, "सतहत्तर": 77, "अठहत्तर": 78, "उनासी": 79, "इक्यासी": 81, "बयासी": 82,
+    "तिरासी": 83, "चौरासी": 84, "पचासी": 85, "छियासी": 86, "सत्तासी": 87, "अट्ठासी": 88, "नवासी": 89,
+    "gyarah": 11, "barah": 12, "terah": 13, "chaudah": 14, "solah": 16, "satrah": 17,
+    "atharah": 18, "unnis": 19, "ikkis": 21, "bais": 22, "chaubis": 24, "pachis": 25,
+    "pachchis": 25, "chhabbis": 26, "pachpan": 55,
 }
 # Tamil tens that combine with a following unit: "எழுபத்தி இரண்டு" / "ezhupathi rendu" = 72.
 _TENS_PREFIX: dict[str, int] = {
@@ -248,24 +268,106 @@ def parse_duration_days(text: str, language: Language | None = None) -> float | 
     return None
 
 
-_AGE_WORDS = ("vayas", "vayadh", "vayath", "வயசு", "வயது", "வயச", "saal", "sal", "साल",
-              "बरस", "baras", "year", "yr", "umar", "umr", "उम्र", "age", "aged", "वर्ष")
+# Age parsing is safety relevant (a child gets the child danger questions), so it is strict:
+# an age is returned only from a confident parse, otherwise None ("don't know" beats a wrong age).
+_AGE_MARKERS = ("vayas", "vayadh", "vayath", "வயசு", "வயது", "வயச", "umar", "umr", "उम्र", "उमर",
+                "age", "aged", "वय")  # words that mean "age" itself
+_AGE_UNITS = ("saal", "sal", "साल", "बरस", "baras", "year", "yr", "वर्ष", "varsh", "வருஷ", "வருட",
+              "வயசு", "வயது", "vayasu", "vayasa")  # "<n> years"
+_AGE_OLD = ("old",)
+_AGE_OF = ("का", "की", "के", "ka", "ki", "ke")  # "30 साल का हूँ"
+_AGE_BE = ("हूँ", "हूं", "हू", "है", "hoon", "hun", "hu", "hai", "होगा", "होगी")
+_RELATION_WORDS = ("my son", "my daughter", "मेरा बेटा", "मेरी बेटी", "मेरे बेटे", "mera beta",
+                   "meri beti", "என் மகன்", "என் மகள்", "en magan", "en magal", "en ponnu", "en paiyan")
 
 
-def parse_age(text: str, language: Language | None = None) -> int | None:
-    """Age in years when a number sits next to an age word ("72 வயசு", "umar 35")."""
-    toks = tokens(text)
+def _combine_age(values: list[float]) -> int | None:
+    """One number phrase -> value, or None when it is not a single clear number.
+
+    "21" / "इक्कीस" / "twenty one" / "இருபத்தி ஒன்று" come in as one value. Hindi speech
+    recognition also writes 21 as "एक बीस" (unit then tens): that is combined to 21. Any other
+    run of number words ("दो तीन" = two or three) is ambiguous.
+    """
+    if any(v != int(v) for v in values):
+        return None
+    if len(values) == 1:
+        return int(values[0])
+    if len(values) == 2 and 1 <= values[0] <= 9 and values[1] in (20, 30, 40, 50, 60, 70, 80, 90):
+        return int(values[1] + values[0])
+    return None
+
+
+def _number_groups(toks: list[str]) -> list[tuple[int, int, list[float]]]:
+    """Adjacent number spans merged into phrases: (start, end, [values])."""
+    groups: list[tuple[int, int, list[float]]] = []
     for start, end, value in _numbers(toks):
-        window = toks[max(0, start - 2) : end + 2]
-        if any(t.startswith(_AGE_WORDS) for t in window) and 0 < value < 120:
-            return int(value)
+        if groups and groups[-1][1] == start:
+            g_start, _, vals = groups[-1]
+            groups[-1] = (g_start, end, [*vals, value])
+        else:
+            groups.append((start, end, [value]))
+    return groups
+
+
+_SINCE = ("से", "se", "since", "from", "ago", "pehle", "पहले", "aagudhu", "ஆகுது", "ஆச்சு", "aachu")
+
+
+def parse_age(text: str, language: Language | None = None, *, asked: bool = False) -> int | None:
+    """Age in years from a confident phrase, else None.
+
+    Accepted: an age word next to the number ("उम्र 35", "age 21", "72 வயசு", "வயது 40"),
+    or "<n> years old" / "<n> साल का हूँ". "उम्र <n> साल" (marker + number + unit) wins over
+    everything else. "2 साल से" (for two years) is a duration, never an age. When the kiosk
+    has just asked for the age (`asked=True`), "<n> years" / "<n> साल" alone also counts. Two different
+    ages, or a number phrase that is not one clear number, give None.
+    """
+    toks = tokens(text)
+    strong: list[int | None] = []
+    weak: list[int | None] = []
+    for start, end, vals in _number_groups(toks):
+        before = toks[max(0, start - 2) : start]
+        after = toks[end : end + 3]
+        marker = any(t.startswith(_AGE_MARKERS) for t in before) or (
+            bool(after) and after[0].startswith(_AGE_MARKERS))
+        unit = bool(after) and after[0].startswith(_AGE_UNITS)
+        old = unit and (
+            any(t in _AGE_OLD for t in after[1:2])
+            or (len(after) >= 3 and after[1] in _AGE_OF and after[2] in _AGE_BE)
+        )
+        if asked and unit and not old:
+            old = not any(t.startswith(_SINCE) for t in after[1:3])
+        if not (marker or old):
+            continue
+        value = _combine_age(vals)
+        if value is not None and not 0 < value < 120:
+            value = None
+        (strong if marker and unit else weak).append(value)
+    found = strong or weak
+    if not found or any(v is None for v in found) or len(set(found)) != 1:
+        return None
+    return found[0]
+
+
+def parse_relation_age(text: str) -> int | None:
+    """"my son is 5" / "मेरा बेटा 6 साल का है": a child's age stated by a parent."""
+    low = " ".join(tokens(text))
+    for phrase in _RELATION_WORDS:
+        idx = low.find(phrase)
+        if idx == -1:
+            continue
+        rest = tokens(low[idx + len(phrase) :])[:4]
+        groups = _number_groups(rest)
+        if len(groups) == 1:
+            value = _combine_age(groups[0][2])
+            if value is not None and 0 < value < 18:
+                return value
     return None
 
 
 def age_group(age: int | None) -> str | None:
     if age is None:
         return None
-    if age < 14:
+    if age < 12:  # PAEDS_AGE_CUTOFF
         return "child"
     if age >= 60:
         return "elder"

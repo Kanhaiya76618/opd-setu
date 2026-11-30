@@ -65,7 +65,10 @@ def rule_route(intake: Intake) -> tuple[DepartmentId, float, list[str], bool]:
             reasons.append(f"also matched {DEPARTMENTS[other].name_en}: {', '.join(words[other])} (multiple systems)")
         return dept, conf, reasons, review
     if scores:
-        return "general", .75, [f"R5 general complaints: {', '.join(words['general'])}"], review
+        reasons = [f"R5 general complaints: {', '.join(words['general'])}"]
+        if "headache" in symptoms and intake.extra.get("headache_screen_related"):
+            reasons.append(f"Eye: {lexicon.SCREEN_HEADACHE_NOTE}")
+        return "general", .75, reasons, review
     return "general", .4, ["R5 no specialty words recognised"], review
 
 

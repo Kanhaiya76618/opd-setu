@@ -148,6 +148,15 @@ SITE_PAIN_SYMPTOM = {"tooth": "toothache", "ear": "ear_pain", "eye": "eye_pain",
                      "knee": "knee_pain", "back": "back_pain", "head": "headache", "stomach": "stomach_pain",
                      "throat": "sore_throat", "joint": "joint_pain", "neck": "neck_pain"}
 
+# Headache that comes with screen use / looking or reading: still General Medicine (never an
+# emergency), but the doctor sees a note to consider an Eye check (refraction).
+SCREEN_LOOKING_WORDS = ["mobile", "मोबाइल", "phone", "फोन", "फ़ोन", "screen", "स्क्रीन", "computer",
+                        "कंप्यूटर", "laptop", "लैपटॉप", "tv", "टीवी", "reading", "looking", "पढ़", "देख",
+                        "padhne", "padhta", "dekhne", "dekhta", "மொபைல்", "போன்", "டிவி", "பார்க்க",
+                        "பார்க்கும்", "படிக்க", "படிக்கும்", "paakkum", "paarkum", "padikkum"]
+SCREEN_HEADACHE_NOTE = ("headache worse with screen use / looking or reading: consider an Eye OPD "
+                        "check (refraction)")
+
 # Ambiguous lay words that must be clarified before routing (research §1b, §6.7).
 AMBIGUOUS_WORDS: dict[str, list[str]] = {
     "ghabrahat": ["ghabrahat", "ghabrahut", "ghabarahat", "घबराहट", "घबराहत"],
@@ -156,7 +165,7 @@ AMBIGUOUS_WORDS: dict[str, list[str]] = {
 
 # ---- yes / no (merged into the engine's parser; keep kiosk button words first)
 _YES = {"ta": ["சரி", "ஆமா", "ஆம்", "ஆமாம்", "sari", "seri", "aamaa", "aama", "aamam", "amaa", "ok"],
-        "hi": ["हाँ", "हां", "जी", "जी हाँ", "ठीक है", "haan", "han", "haa", "ji", "haanji", "theek hai"],
+        "hi": ["हाँ", "हां", "हा", "जी", "जी हाँ", "ठीक है", "haan", "han", "haa", "ha", "ji", "haanji", "theek hai"],
         "en": ["yes", "yeah", "ok", "okay", "correct", "right"]}
 _NO = {"ta": ["இல்லை", "இல்ல", "இல்லீங்க", "கிடையாது", "illa", "illai", "illainga", "kidaiyathu", "edhuvum illa"],
        "hi": ["नहीं", "नही", "ना", "कोई नहीं", "nahi", "nahin", "na", "koi nahi"],

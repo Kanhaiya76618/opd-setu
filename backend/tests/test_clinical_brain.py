@@ -261,7 +261,7 @@ ENGINE_KEYS = {
     "consent": {}, "ask_name": {}, "ask_complaint": {"name": "X"}, "readback": {"summary": "s"},
     "readback_what": {}, "corrected": {}, "sorry": {},
     "token_issued": {"token": "DN-012", "department": "Dental", "room": "Room 4", "room_no": "4"},
-    "emergency": {}, "consent_declined": {}, "stopped": {}, "waiting": {},
+    "emergency": {"ref": "EM-20261130-001"}, "consent_declined": {}, "stopped": {}, "waiting": {},
     "token_called": {"token": "DN-012", "department": "Dental", "room": "Room 4", "room_no": "4"},
     "announce_token": {"token_spoken": "D N 12", "department": "Dental", "room_no": "4"},
     "teachback_question": {}, "teachback_passed": {}, "teachback_doctor": {}, "done": {}, "in_consult": {},
@@ -272,7 +272,7 @@ def test_prompts_render_every_engine_key_and_raise_on_unknown() -> None:
     for key, values in ENGINE_KEYS.items():
         for lang in ("ta", "hi", "en"):
             assert prompts.render(key, lang, **values).strip(), (key, lang)
-    assert "Counter 1" in prompts.render("emergency", "en")
+    assert "Counter 1" in prompts.render("emergency", "en", ref="EM-20261130-001")
     assert "diagnose" in prompts.render("consent", "en") and "prescribe" in prompts.render("consent", "en")
     assert "Room 4" in prompts.render("announce_token", "en", token_spoken="D N 12", department="Dental", room_no="4")
     with pytest.raises(KeyError):

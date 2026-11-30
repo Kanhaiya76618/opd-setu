@@ -9,6 +9,7 @@ Prompts come from `clinical/prompts.py` in the session language.
 
 from __future__ import annotations
 
+from ..clinical.departments import PAEDS_AGE_CUTOFF
 from ..clinical.followups import CLARIFYING_FOLLOWUPS, CORE_FOLLOWUPS, MAX_FOLLOWUPS, SPECIALTY_FOLLOWUPS, FollowUpSpec
 from ..clinical.lexicon import AMBIGUOUS_WORDS, find_any
 from ..clinical.prompts import render
@@ -20,6 +21,13 @@ def ambiguous_words(intake: Intake) -> list[str]:
     """Ambiguous lay words heard in the complaint or transcript (keys of AMBIGUOUS_WORDS)."""
     text = " . ".join([intake.complaint_text or "", *intake.transcript_native])
     return [key for key, forms in AMBIGUOUS_WORDS.items() if find_any(text, forms)]
+
+
+def is_confident_child(intake: Intake) -> bool:
+    """A child only from a confidently parsed age < 12, or the speaker saying "child"."""
+    if intake.age is not None:
+        return intake.age < PAEDS_AGE_CUTOFF
+    return intake.age_group == "child"
 
 
 def _answered(spec: FollowUpSpec, intake: Intake) -> bool:
@@ -52,6 +60,8 @@ def plan(intake: Intake, dept_guess: DepartmentId | None, asked: list[str]) -> F
             continue
         if spec.needs_symptoms and not set(spec.needs_symptoms) & set(intake.symptoms):
             continue
+        if spec.child_only and not is_confident_child(intake):
+            continue  # never ask a child danger question of an adult (live regression 2026-11-30)
         return spec
     return None
 

@@ -82,6 +82,8 @@ async def doctor_summary(ctx: AgentContext, session: Session) -> DoctorSummary:
     ]
     if i.body_site:
         lines.append(f"Site: {i.body_site}.")
+    if "headache" in i.symptoms and i.extra.get("headache_screen_related"):
+        lines.append(f"Note (Eye): {lexicon.SCREEN_HEADACHE_NOTE}.")
     chronic = i.extra.get("chronic_illness")
     if chronic not in (None, ""):
         lines.append("Chronic illness: " + ("none reported" if chronic is False else "yes" if chronic is True else f"\"{chronic}\"") + ".")
