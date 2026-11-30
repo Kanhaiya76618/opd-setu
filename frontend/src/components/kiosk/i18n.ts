@@ -65,7 +65,7 @@ export const S = {
 
   // emergency
   emergencyHead: {
-    ta: "இப்போதே 1-ஆம் கவுண்டருக்குச் செல்லுங்கள்",
+    ta: "இப்போதே 1‑ஆம் கவுண்டருக்குச் செல்லுங்கள்",
     hi: "अभी काउंटर 1 पर जाइए",
     en: "Go to Counter 1 now",
   },
@@ -88,7 +88,7 @@ export const S = {
   emergencyLive: { ta: "நேரடியாகப் புதுப்பிக்கப்படுகிறது", hi: "लाइव अपडेट हो रहा है", en: "Updating live" },
   emergencyRef: { ta: "அவசர எண்", hi: "आपातकालीन संदर्भ", en: "Emergency reference" },
   emergencyShow: {
-    ta: "இப்போதே 1-ஆம் கவுண்டருக்குச் சென்று இந்த எண்ணைக் காட்டுங்கள்",
+    ta: "இப்போதே 1‑ஆம் கவுண்டருக்குச் சென்று இந்த எண்ணைக் காட்டுங்கள்",
     hi: "अभी काउंटर 1 पर जाइए और यह नंबर दिखाइए",
     en: "Go to Counter 1 now — show this number",
   },
@@ -402,7 +402,7 @@ export const STAGE_LABELS = {
 
 /** "Go to Counter n" in the patient's language (headline) and the full trilingual set. */
 export const counterHead = (n: number): Record<Language, string> => ({
-  ta: `இப்போதே ${n}-ஆம் கவுண்டருக்குச் செல்லுங்கள்`,
+  ta: `இப்போதே ${n}‑ஆம் கவுண்டருக்குச் செல்லுங்கள்`,
   hi: `अभी काउंटर ${n} पर जाइए`,
   en: `Go to Counter ${n}`,
 });

@@ -2,6 +2,7 @@
 
 import { useEffect, useState, type ReactNode } from "react";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
+import { createPortal } from "react-dom";
 import { Link } from "react-router-dom";
 import { doctorTitle, usePatientToken } from "../../lib/auth";
 import { DEPARTMENTS, type Language, type PlanItem, type Session } from "../../lib/api";
@@ -345,11 +346,15 @@ export function EmergencyScreen({
   if (it.complaint_text) told.push(["Complaint", it.complaint_text]);
   else if (it.symptoms.length) told.push(["Complaint", it.symptoms.join(", ")]);
   if (it.duration_days != null) told.push(["Since", `${it.duration_days} ${it.duration_days === 1 ? "day" : "days"}`]);
-  return (
+  // Portal to <body>: the kiosk's stage transitions use CSS transforms, and a transformed
+  // ancestor turns `position: fixed` into "fixed to that ancestor", so the red overlay only
+  // covered part of the window. Rendering at the body keeps it truly full-screen.
+  return createPortal(
     <motion.div
       role="alertdialog"
+      aria-modal="true"
       aria-label="Emergency"
-      className="fixed inset-0 z-50 flex flex-col items-center overflow-y-auto bg-red-800 px-5 py-8 text-center text-white"
+      className="fixed inset-0 z-[100] flex h-dvh w-screen flex-col items-center overflow-y-auto overscroll-contain bg-red-800 px-5 py-8 text-center text-white sm:py-12"
       // slow breathing between two dark reds (both keep white text above 7:1)
       animate={reduce ? undefined : { backgroundColor: ["#991b1b", "#b91c1c", "#991b1b"] }}
       transition={{ duration: 5, repeat: Infinity, ease: "easeInOut" }}
@@ -372,7 +377,8 @@ export function EmergencyScreen({
             <p lang={lang} className="text-xl font-semibold sm:text-2xl">
               {S.emergencyRef[lang]}{lang !== "en" ? ` · ${S.emergencyRef.en}` : ""}
             </p>
-            <p data-testid="emergency-ref" className="break-all font-sans text-5xl font-black leading-tight tracking-wider tnum sm:text-8xl">
+            {/* One line, never broken mid-number: fluid size fits "EM-20261130-001" from 320px phones to TVs. */}
+            <p data-testid="emergency-ref" className="max-w-full whitespace-nowrap font-sans text-[clamp(1.5rem,6.6vw,4.25rem)] font-black leading-tight tracking-normal tnum">
               {session.emergency_ref}
             </p>
           </div>
@@ -459,7 +465,8 @@ export function EmergencyScreen({
           </button>
         </div>
       </div>
-    </motion.div>
+    </motion.div>,
+    document.body,
   );
 }
 
