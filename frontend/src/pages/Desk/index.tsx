@@ -64,7 +64,7 @@ function AlertCard({ a, onAck }: { a: Alert; onAck: () => void }) {
             <p><span className="text-xs font-bold uppercase text-muted">Reference</span> <span className="rounded-md bg-red-700 px-2 py-0.5 font-sans text-base font-extrabold tracking-wide text-white tnum">{a.emergency_ref}</span></p>
           )}
           {a.mobile_masked && <p><span className="text-xs font-bold uppercase text-muted">Mobile</span> <span className="font-mono">{a.mobile_masked}</span></p>}
-          <p className="font-bold">{a.counter != null ? `Sent to Counter ${a.counter}` : "Waiting for a free emergency counter"}</p>
+          <p className="font-bold">{a.counter != null ? `Sent to Counter ${a.counter}` : "Patient told to stay put: waiting for a free counter"}</p>
           {transcript.length > 0 && (
             <div className="pt-1">
               <button type="button" className="text-sm font-semibold underline focus-visible:outline-2 focus-visible:outline-red-700" aria-expanded={showTx} onClick={() => setShowTx((v) => !v)}>

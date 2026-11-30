@@ -263,6 +263,7 @@ export interface RedFlagAlert {
   transcript_native?: string[];
   ack_at?: IsoDateTime | null;
   counter?: number | null;
+  wait_position?: number | null;
 }
 
 // ---------------------------------------------------------------------------- patients and staff
@@ -361,7 +362,7 @@ export const LANGUAGES: Record<Language, { label: string; english: string; bcp47
   en: { label: "English", english: "English", bcp47: "en-IN" },
 };
 
-/** Section 6: fixed departments, token prefixes and rooms. Emergency -> Counter 1. */
+/** Section 6: fixed departments, token prefixes and rooms. */
 export const DEPARTMENTS: Record<DepartmentId, { code: string; room: string; name: string }> = {
   general: { code: "GM", room: "Room 1", name: "General Medicine" },
   paeds: { code: "PD", room: "Room 2", name: "Paediatrics" },
@@ -372,8 +373,6 @@ export const DEPARTMENTS: Record<DepartmentId, { code: string; room: string; nam
   ortho: { code: "OR", room: "Room 7", name: "Bones & Joints (Orthopaedics)" },
   obg: { code: "OG", room: "Room 8", name: "Women's Health (Obstetrics & Gynaecology)" },
 };
-
-export const EMERGENCY_COUNTER = "Counter 1";
 
 export const SAFETY_COPY =
   "OPD Setu does not diagnose or prescribe. Research prototype, not a medical device.";

@@ -35,7 +35,7 @@ function VisitCard({ v, playing, onPlay }: { v: PatientVisit; playing: boolean; 
         <span className="ml-auto text-sm text-muted">Status: {v.stage}</span>
       </div>
       <dl className="mt-2 grid gap-x-6 gap-y-1 text-lg sm:grid-cols-3">
-        <div><dt className="text-sm font-semibold uppercase text-muted">Department</dt><dd>{dept ?? (v.emergency_ref ? "Emergency (Counter 1)" : "-")}</dd></div>
+        <div><dt className="text-sm font-semibold uppercase text-muted">Department</dt><dd>{dept ?? (v.emergency_ref ? "Emergency" : "-")}</dd></div>
         <div><dt className="text-sm font-semibold uppercase text-muted">Token</dt><dd className="font-sans font-bold tnum">{v.token ?? "-"}</dd></div>
         <div><dt className="text-sm font-semibold uppercase text-muted">Room</dt><dd>{v.room ?? "-"}</dd></div>
       </dl>
