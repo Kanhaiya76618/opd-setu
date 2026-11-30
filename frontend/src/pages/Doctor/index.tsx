@@ -129,7 +129,7 @@ function Console({ dept }: { dept: DepartmentId }) {
             <PhoneCallIcon className="size-5" />
             {first ? (
               <>
-                Call next <span className="rounded-md bg-white/20 px-2 font-mono tnum">{first.token}</span>
+                Call next <span className="rounded-md bg-white/20 px-2 font-sans tnum">{first.token}</span>
               </>
             ) : (
               "No one waiting"

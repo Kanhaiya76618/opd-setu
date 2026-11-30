@@ -30,13 +30,13 @@ function VisitCard({ v, playing, onPlay }: { v: PatientVisit; playing: boolean; 
       <div className="flex flex-wrap items-center gap-2">
         <p className="text-lg font-bold">{new Date(v.created_at).toLocaleString()}</p>
         {v.emergency_ref && (
-          <span className="rounded-full bg-red-700 px-3 py-1 font-mono text-base font-extrabold text-white">Emergency {v.emergency_ref}</span>
+          <span className="rounded-full bg-red-700 px-3 py-1 font-sans text-base font-extrabold text-white tnum">Emergency {v.emergency_ref}</span>
         )}
         <span className="ml-auto text-sm text-muted">Status: {v.stage}</span>
       </div>
       <dl className="mt-2 grid gap-x-6 gap-y-1 text-lg sm:grid-cols-3">
         <div><dt className="text-sm font-semibold uppercase text-muted">Department</dt><dd>{dept ?? (v.emergency_ref ? "Emergency (Counter 1)" : "-")}</dd></div>
-        <div><dt className="text-sm font-semibold uppercase text-muted">Token</dt><dd className="font-mono font-bold">{v.token ?? "-"}</dd></div>
+        <div><dt className="text-sm font-semibold uppercase text-muted">Token</dt><dd className="font-sans font-bold tnum">{v.token ?? "-"}</dd></div>
         <div><dt className="text-sm font-semibold uppercase text-muted">Room</dt><dd>{v.room ?? "-"}</dd></div>
       </dl>
       {v.red_flags.length > 0 && (

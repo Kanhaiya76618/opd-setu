@@ -1,34 +1,44 @@
+@import url("https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap");
 @import "tailwindcss";
 
-/* OPD Setu base theme: large type, high contrast, Tamil/Devanagari-friendly fonts. */
+/* OPD Setu clinical system: calm, high-contrast, Tamil/Devanagari-friendly. */
 @theme {
-  --font-sans: "Noto Sans", "Noto Sans Tamil", "Noto Sans Devanagari", system-ui, -apple-system,
-    "Segoe UI", Roboto, "Nirmala UI", "Tamil Sangam MN", "Latha", "Kohinoor Devanagari", "Mangal",
-    sans-serif;
+  --font-sans: "Inter", system-ui, -apple-system, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+  --font-tamil: "Noto Sans Tamil", "Tamil Sangam MN", "Latha", sans-serif;
+  --font-devanagari: "Noto Sans Devanagari", "Nirmala UI", "Kohinoor Devanagari", "Mangal", sans-serif;
 
   --color-ink: #0f172a;
-  --color-muted: #334155;
-  --color-line: #cbd5e1;
+  --color-muted: #475569;
+  --color-line: #e2e8f0;
   --color-surface: #f8fafc;
 
-  --color-brand-50: #e7f6f1;
-  --color-brand-100: #c6eadf;
+  --color-brand-50: #ccfbf1;
+  --color-brand-100: #99f6e4;
+  --color-brand-500: #0f766e;
   --color-brand-600: #0f766e;
-  --color-brand-700: #0b5d4b;
-  --color-brand-800: #084438;
+  --color-brand-700: #115e59;
+  --color-brand-800: #134e4a;
 
-  --color-warn-50: #fffbeb;
+  --color-clinical-50: #eff6ff;
+  --color-clinical-700: #1d4ed8;
+
+  --color-warn-50: #fef3c7;
+  --color-warn-600: #d97706;
   --color-warn-700: #92400e;
-  --color-danger-50: #fef2f2;
+  --color-danger-50: #fee2e2;
+  --color-danger-600: #dc2626;
   --color-danger-700: #b91c1c;
+  --color-success-50: #dcfce7;
+  --color-success-600: #16a34a;
+  --color-success-700: #15803d;
 
-  /* Staff-side additions (additive; the kiosk ignores them). */
-  --color-brand-500: #14a39a;
-  --color-rules: #047857; /* deterministic step */
-  --color-llm: #6d28d9; /* probabilistic step */
-  --color-night: #0b1220;
-  --color-night-2: #131c2e;
-  --shadow-card: 0 1px 2px rgb(15 23 42 / 0.05), 0 4px 16px -6px rgb(15 23 42 / 0.1);
+  /* Decision provenance and the purpose-built waiting-hall display. */
+  --color-rules: #0f766e; /* deterministic step */
+  --color-llm: #7c3aed; /* probabilistic step */
+  --color-night: #0b1f2a;
+  --color-night-2: #12313f;
+  --color-board-accent: #5eead4;
+  --shadow-card: 0 1px 2px rgb(15 23 42 / 0.04), 0 8px 24px -16px rgb(15 23 42 / 0.18);
 
   --animate-call-in: call-in 1.2s cubic-bezier(0.22, 1, 0.36, 1) both;
   --animate-alarm: alarm 1.6s ease-in-out infinite;
@@ -61,28 +71,41 @@
 
 @layer base {
   html {
-    font-size: 112.5%; /* 18px base for readability at a kiosk */
+    font-size: 100%;
     -webkit-text-size-adjust: 100%;
+    background: #f8fafc;
   }
 
   body {
-    @apply bg-white font-sans text-ink antialiased;
-    line-height: 1.6;
+    @apply bg-surface font-sans text-ink antialiased;
+    line-height: 1.5;
     min-height: 100dvh;
+    min-width: 20rem;
+    font-synthesis: none;
+    text-rendering: optimizeLegibility;
   }
 
   /* Indic scripts need taller lines so matras and descenders do not collide. */
   :lang(ta),
   :lang(hi) {
-    line-height: 1.8;
+    font-size: 1.05em;
+    line-height: 1.75;
+  }
+
+  :lang(ta) {
+    font-family: var(--font-tamil);
+  }
+
+  :lang(hi) {
+    font-family: var(--font-devanagari);
   }
 
   button, a, select, input, [role="tab"] { touch-action: manipulation; }
   button:not(:disabled), [role="tab"], select { cursor: pointer; }
-  .tnum { font-variant-numeric: tabular-nums; }
+  .tnum { font-variant-numeric: tabular-nums; font-feature-settings: "tnum" 1; }
 
   :focus-visible {
-    outline: 3px solid #f59e0b;
+    outline: 3px solid var(--color-clinical-700);
     outline-offset: 3px;
     border-radius: 0.5rem;
   }

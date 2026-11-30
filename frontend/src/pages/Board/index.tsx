@@ -106,31 +106,31 @@ export default function Board() {
     <div className="flex min-h-dvh flex-col bg-night text-white">
       {!enabled && (
         <div className="fixed inset-0 z-50 flex flex-col items-center justify-center gap-6 bg-night/95 p-8 text-center">
-          <BellIcon className="size-24 text-amber-400" />
-          <h1 className="text-5xl font-extrabold">Waiting-hall board</h1>
+          <BellIcon className="size-24 text-board-accent" />
+          <h1 className="text-4xl font-extrabold sm:text-5xl">Waiting-hall board</h1>
           <p className="max-w-xl text-2xl text-slate-300">Browsers block sound until you click once.</p>
-          <button type="button" onClick={enable} className="inline-flex items-center gap-3 rounded-2xl bg-amber-400 px-10 py-5 text-3xl font-extrabold text-slate-900 hover:bg-amber-300">
+          <button type="button" onClick={enable} className="inline-flex min-h-16 items-center gap-3 rounded-2xl bg-board-accent px-8 py-5 text-2xl font-extrabold text-night hover:bg-brand-100 sm:px-10 sm:text-3xl">
             <VolumeIcon className="size-9" /> Click to enable sound
           </button>
           <button type="button" onClick={() => setEnabled(true)} className="text-lg text-slate-400 underline">Continue without sound</button>
         </div>
       )}
 
-      <header className="flex items-center gap-6 border-b border-white/10 px-8 py-4">
-        <Link to="/" className="flex items-center gap-3 text-3xl font-extrabold text-white no-underline">
-          <img src="/favicon.svg" alt="" className="size-10" /> OPD Setu
+      <header className="flex flex-wrap items-center gap-x-5 gap-y-3 border-b border-white/10 px-4 py-4 sm:px-6 lg:px-8">
+        <Link to="/" className="flex items-center gap-3 text-xl font-extrabold text-white no-underline sm:text-2xl xl:text-3xl">
+          <img src="/favicon.svg" alt="" className="size-8 sm:size-10" /> OPD Setu
         </Link>
-        <p className="flex-1 text-xl font-semibold text-slate-200">
+        <p className="order-3 basis-full text-base font-semibold text-slate-200 sm:order-none sm:min-w-60 sm:flex-1 sm:text-xl">
           Now calling <span lang="ta" className="text-slate-400">· இப்போது அழைக்கிறோம்</span> <span lang="hi" className="text-slate-400">· अभी बुला रहे हैं</span>
         </p>
-        <span className="flex items-center gap-2 rounded-full bg-white/10 px-4 py-1.5 text-lg text-slate-200" role="status">
+        <span className="ml-auto flex items-center gap-2 rounded-full bg-white/10 px-3 py-1.5 text-sm text-slate-200 sm:ml-0 sm:px-4 sm:text-lg" role="status">
           <span className={`size-3 rounded-full ${connected ? "bg-emerald-400" : "bg-red-500"}`} />
           {saying ? { ta: "தமிழ்", hi: "हिन्दी", en: "English" }[saying] : connected ? "Live" : "Reconnecting…"}
         </span>
-        <span className="font-mono text-3xl font-bold text-slate-300 tnum">{now.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}</span>
+        <span className="font-sans text-2xl font-bold text-slate-300 tnum sm:text-3xl">{now.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}</span>
       </header>
 
-      <main className="grid flex-1 grid-cols-1 gap-6 px-8 py-6 xl:grid-cols-[minmax(0,2.1fr)_minmax(0,1fr)]">
+      <main className="grid flex-1 grid-cols-1 gap-4 px-4 py-5 sm:gap-6 sm:px-6 sm:py-6 lg:px-8 xl:grid-cols-[minmax(0,2.1fr)_minmax(0,1fr)]">
         <section aria-label="Now calling">
           <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
             {byRoom.map(({ id, now, next }) => {
@@ -141,19 +141,19 @@ export default function Board() {
                   key={id}
                   animate={
                     fresh
-                      ? { scale: [1, 1.04, 1], boxShadow: ["0 0 0 0 rgba(251,191,36,0.85)", "0 0 0 30px rgba(251,191,36,0)", "0 0 0 0 rgba(251,191,36,0)"] }
-                      : { scale: 1, boxShadow: "0 0 0 0 rgba(251,191,36,0)" }
+                      ? { scale: [1, 1.04, 1], boxShadow: ["0 0 0 0 rgba(94,234,212,0.85)", "0 0 0 30px rgba(94,234,212,0)", "0 0 0 0 rgba(94,234,212,0)"] }
+                      : { scale: 1, boxShadow: "0 0 0 0 rgba(94,234,212,0)" }
                   }
                   transition={{ duration: 1.3, ease: "easeOut" }}
                   className={`flex items-center gap-5 rounded-3xl border-2 p-5 transition-colors duration-500 ${
                     fresh
-                      ? "border-amber-400 bg-amber-400/20"
+                      ? "border-board-accent bg-board-accent/10"
                       : now
                         ? "border-emerald-500/60 bg-emerald-500/10"
                         : "border-white/10 bg-night-2"
                   }`}
                 >
-                  <Icon className={`size-14 shrink-0 ${fresh ? "text-amber-300" : now ? "text-emerald-300" : "text-slate-600"}`} />
+                  <Icon className={`size-14 shrink-0 ${fresh ? "text-board-accent" : now ? "text-emerald-300" : "text-slate-600"}`} />
                   <div className="min-w-0 flex-1">
                     <p className="text-xl font-semibold leading-snug text-slate-300">
                       {DEPARTMENTS[id].room} · {DEPARTMENTS[id].name.replace(/ \(.*\)/, "")}
@@ -167,14 +167,14 @@ export default function Board() {
                           exit={{ rotateX: 90, scale: 0.8, opacity: 0, transition: { duration: 0.2 } }}
                           transition={{ type: "spring", stiffness: 260, damping: 18 }}
                           style={{ transformOrigin: "50% 50%" }}
-                          className={`absolute inset-0 whitespace-nowrap font-mono font-extrabold tnum ${now ? "text-white" : "text-slate-600"}`}
+                          className={`absolute inset-0 whitespace-nowrap font-sans font-extrabold tnum ${now ? "text-white" : "text-slate-600"}`}
                         >
                           {now ? now.token : "——"}
                         </motion.p>
                       </AnimatePresence>
                     </div>
                     <p className="text-lg text-slate-300">
-                      {next ? <>Next: <span className="font-mono font-bold text-white tnum">{next.token}</span></> : "No one waiting"}
+                      {next ? <>Next: <span className="font-sans font-bold text-white tnum">{next.token}</span></> : "No one waiting"}
                     </p>
                   </div>
                 </motion.div>
@@ -183,8 +183,8 @@ export default function Board() {
           </div>
         </section>
 
-        <aside aria-label="Next up" className="rounded-3xl bg-night-2 p-6 ring-1 ring-white/10">
-          <h2 className="mb-4 text-3xl font-bold text-amber-300">Next up <span lang="hi" className="text-xl font-normal text-slate-400">· अगला · <span lang="ta">அடுத்து</span></span></h2>
+        <aside aria-label="Next up" className="rounded-2xl bg-night-2 p-5 ring-1 ring-white/10 sm:p-6">
+          <h2 className="mb-4 text-3xl font-bold text-board-accent">Next up <span lang="hi" className="text-xl font-normal text-slate-400">· अगला · <span lang="ta">அடுத்து</span></span></h2>
           {waiting.length === 0 ? (
             <p className="text-2xl text-slate-300">No one waiting.</p>
           ) : (
@@ -198,7 +198,7 @@ export default function Board() {
                     animate={{ opacity: 1, x: 0 }}
                     exit={{ opacity: 0, x: -60, transition: { duration: 0.25 } }}
                     transition={SPRING}
-                    className={i === 0 ? "rounded-2xl ring-4 ring-amber-400/70" : undefined}
+                    className={i === 0 ? "rounded-2xl ring-4 ring-board-accent/70" : undefined}
                   >
                     <TokenCard token={w.token} department={w.department} room={w.room} />
                   </motion.li>
@@ -216,7 +216,7 @@ export default function Board() {
             <div key={dup} className="flex items-center" aria-hidden={dup === 1}>
               {tape.map((t, i) => (
                 <span key={i} className="mx-8 flex items-center gap-4">
-                  <span className="rounded-md bg-white/10 px-2 py-0.5 text-base font-bold uppercase text-amber-300">{t.lang}</span>
+                  <span className="rounded-md bg-white/10 px-2 py-0.5 text-base font-bold uppercase text-board-accent">{t.lang}</span>
                   <span lang={t.lang}>{t.text}</span>
                 </span>
               ))}

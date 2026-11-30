@@ -29,7 +29,7 @@ export default function TokenCard({ token, department, room, status, size = "sm"
     >
       <Icon className={`${lg ? "size-16" : "size-8"} shrink-0 text-brand-700`} />
       <div className="min-w-0 flex-1">
-        <p className={`font-mono font-extrabold leading-none tracking-tight ${lg ? "text-7xl" : "text-2xl"}`}>{token}</p>
+        <p className={`font-sans font-extrabold leading-none tracking-tight tnum ${lg ? "text-7xl" : "text-2xl"}`}>{token}</p>
         {/* Department may truncate; the room never does (it is what the patient walks to). */}
         <p className={`mt-1 flex min-w-0 items-baseline gap-1.5 text-muted ${lg ? "text-3xl" : "text-sm"}`}>
           <span className="min-w-0 truncate" title={DEPARTMENTS[department].name}>{DEPARTMENTS[department].name.replace(/ \(.*\)/, "")}</span>

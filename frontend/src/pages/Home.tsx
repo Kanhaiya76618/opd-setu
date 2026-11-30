@@ -2,237 +2,266 @@ import type { ComponentType, ReactNode, SVGProps } from "react";
 import { motion } from "motion/react";
 import { Link } from "react-router-dom";
 import { BoardIcon, DeskIcon, MicIcon, StethoscopeIcon } from "../components/Icons";
-import { ArrowRightIcon, RulesIcon, ShieldIcon, SparkIcon } from "../components/staff/icons";
-import { EASE_OUT, fadeUp, MotionRoot, SPRING, staggerParent } from "../components/staff/motion";
+import { ArrowRightIcon, RulesIcon, ShieldIcon } from "../components/staff/icons";
+import { fadeUp, MotionRoot, SPRING, staggerParent } from "../components/staff/motion";
 import StatusBanner from "../components/StatusBanner";
 import { SAFETY_COPY } from "../lib/api";
 
-interface Role {
+type WorkspaceTone = "patient" | "doctor" | "desk" | "board";
+
+interface Workspace {
   to: string;
   title: string;
-  who: string;
+  audience: string;
   native?: ReactNode;
   description: string;
+  action: string;
+  tone: WorkspaceTone;
   Icon: ComponentType<SVGProps<SVGSVGElement>>;
 }
 
-const ROLES: Role[] = [
+const WORKSPACES: Workspace[] = [
   {
     to: "/kiosk",
     title: "Patient kiosk",
-    who: "Patient",
+    audience: "Patient services",
     native: (
       <>
         <span lang="ta">நோயாளர் பதிவு</span> · <span lang="hi">मरीज़ पंजीकरण</span>
       </>
     ),
-    description: "Speak in Tamil, Hindi or English. Get a token for the right OPD, with a red-flag stop for emergencies.",
+    description: "Register in your language, explain the problem, and receive a token for the right OPD.",
+    action: "Start a visit",
+    tone: "patient",
     Icon: MicIcon,
   },
   {
     to: "/doctor",
     title: "Doctor console",
-    who: "Doctor",
-    description: "One-screen English summary with the patient's own recordings, live interpretation and prescription teach-back.",
+    audience: "Clinical team",
+    description: "Review the queue, the patient’s own words, clinical summary, and teach-back before sign-off.",
+    action: "Open console",
+    tone: "doctor",
     Icon: StethoscopeIcon,
   },
   {
     to: "/desk",
     title: "Hospital desk",
-    who: "Staff",
-    description: "Red-flag alerts, cases needing review, grievances with reference numbers and the live agent trace.",
+    audience: "Front desk & nursing",
+    description: "Monitor red-flag alerts, cases needing review, grievances, and decision traceability.",
+    action: "Open hospital desk",
+    tone: "desk",
     Icon: DeskIcon,
   },
   {
     to: "/board",
     title: "Waiting-hall board",
-    who: "Waiting hall",
+    audience: "Public display",
     native: (
       <>
         <span lang="ta">காத்திருப்பு அறை</span> · <span lang="hi">प्रतीक्षा कक्ष</span>
       </>
     ),
-    description: "Token calls shown and announced in Tamil, Hindi and English.",
+    description: "Show and announce called tokens clearly in Tamil, Hindi, and English.",
+    action: "Open board",
+    tone: "board",
     Icon: BoardIcon,
   },
 ];
 
-const STEPS: [string, string][] = [
-  ["Speak", "Patient describes the problem in Tamil, Hindi or English."],
-  ["Confirm", "Read back and confirmed. Red flags go straight to Counter 1."],
-  ["Route", "Right department, token and room, announced in the hall."],
-  ["Consult", "Doctor sees an English summary with the patient's own recordings."],
-  ["Understand", "Instructions in the patient's language, checked by teach-back."],
-];
+const VISIT_STEPS = [
+  ["1", "Tell us your language", "Tamil, Hindi, or English—by voice or by typing."],
+  ["2", "Complete the safety check", "Urgent symptoms are sent to the emergency counter first."],
+  ["3", "Keep your token with you", "Your department and room are shown and announced in the hall."],
+] as const;
 
-const LAYERS: { Icon: ComponentType<SVGProps<SVGSVGElement>>; head: string; text: string; cls: string }[] = [
-  { Icon: SparkIcon, head: "Agents listen and propose", text: "Extract, phrase, translate. Every LLM call has a 4 s timeout and a rules fallback.", cls: "bg-violet-100 text-violet-800" },
-  { Icon: RulesIcon, head: "Rules decide", text: "Stages, red flags, follow-ups, routing and teach-back pass/fail are plain code.", cls: "bg-emerald-100 text-emerald-800" },
-  { Icon: StethoscopeIcon, head: "The doctor approves", text: "Summary and prescription are drafts until the doctor signs off.", cls: "bg-sky-100 text-sky-800" },
-];
-
-const cta =
-  "inline-flex items-center gap-2 rounded-xl px-6 py-3.5 text-lg font-bold no-underline transition-colors";
+const TONE: Record<WorkspaceTone, { card: string; icon: string; eyebrow: string; title: string; copy: string; action: string }> = {
+  patient: {
+    card: "border-brand-700 bg-brand-700",
+    icon: "bg-white/15 text-white ring-1 ring-white/25",
+    eyebrow: "text-brand-100",
+    title: "text-white",
+    copy: "text-white/85",
+    action: "bg-white text-brand-800 hover:bg-brand-50",
+  },
+  doctor: {
+    card: "border-line bg-white",
+    icon: "bg-clinical-50 text-clinical-700",
+    eyebrow: "text-clinical-700",
+    title: "text-ink",
+    copy: "text-muted",
+    action: "border border-clinical-700 text-clinical-700 hover:bg-clinical-50",
+  },
+  desk: {
+    card: "border-line bg-white",
+    icon: "bg-brand-50 text-brand-700",
+    eyebrow: "text-brand-700",
+    title: "text-ink",
+    copy: "text-muted",
+    action: "border border-brand-600 text-brand-700 hover:bg-brand-50",
+  },
+  board: {
+    card: "border-night bg-night",
+    icon: "bg-white/10 text-board-accent ring-1 ring-white/15",
+    eyebrow: "text-board-accent",
+    title: "text-white",
+    copy: "text-slate-300",
+    action: "border border-white/35 text-white hover:bg-white/10",
+  },
+};
 
 export default function Home() {
   return (
     <MotionRoot>
-    <div className="flex min-h-dvh flex-col bg-slate-50">
-      <main className="mx-auto w-full max-w-6xl flex-1 px-4 py-6 sm:px-6">
-        <motion.header variants={staggerParent(0.09, 0.05)} initial="hidden" animate="show" className="relative overflow-hidden rounded-3xl bg-gradient-to-br from-brand-800 via-brand-700 to-brand-600 p-6 text-white shadow-card sm:p-10">
-          <motion.div
-            aria-hidden="true"
-            animate={{ scale: [1, 1.12, 1], opacity: [0.7, 1, 0.7] }}
-            transition={{ duration: 9, repeat: Infinity, ease: "easeInOut" }}
-            className="pointer-events-none absolute -right-24 -top-24 size-80 rounded-full bg-white/10 blur-2xl"
-          />
-          <motion.div variants={fadeUp} className="relative flex flex-wrap items-center gap-3">
-            <img src="/favicon.svg" alt="" className="size-10 rounded-lg bg-white/90 p-1" />
-            <span className="text-xl font-bold tracking-tight">OPD Setu</span>
-            <span className="rounded-full bg-white/15 px-3 py-0.5 text-sm font-semibold">Voice-first OPDs · Tamil · Hindi · English</span>
-          </motion.div>
-          <motion.h1 variants={fadeUp} className="relative mt-6 max-w-4xl text-4xl font-extrabold leading-[1.15] tracking-tight sm:text-5xl">
-            Speak in your language. Reach the right doctor. Understand your medicine.
-          </motion.h1>
-          <motion.p variants={fadeUp} className="relative mt-3 text-lg text-brand-100">
-            <span lang="ta">உங்கள் மொழியில் பேசுங்கள்.</span> · <span lang="hi">अपनी भाषा में बोलिए।</span>
-          </motion.p>
-          <motion.p variants={fadeUp} className="relative mt-4 max-w-3xl text-lg text-white/90">
-            A bridge for government hospital OPDs: routing and a red-flag stop before the consultation, an evidence-backed summary
-            during it, and teach-back after it.
-          </motion.p>
-          <motion.div variants={fadeUp} className="relative mt-6 flex flex-wrap items-center gap-4">
-            <motion.div whileHover={{ y: -2, scale: 1.03 }} whileTap={{ scale: 0.97 }} transition={SPRING}>
-              <Link to="/kiosk?sample=paati" className={`${cta} bg-amber-400 text-slate-900 shadow-lg hover:bg-amber-300`}>
-                <MicIcon className="size-6" /> Try Paati’s visit
-                <motion.span className="inline-flex" animate={{ x: [0, 4, 0] }} transition={{ duration: 1.6, repeat: Infinity, ease: "easeInOut" }}>
-                  <ArrowRightIcon className="size-5" />
-                </motion.span>
-              </Link>
-            </motion.div>
-            <motion.div whileHover={{ y: -2 }} whileTap={{ scale: 0.97 }} transition={SPRING}>
-              <Link to="/desk" className={`${cta} border border-white/50 text-white hover:bg-white/10`}>
-                Open the hospital desk
-              </Link>
-            </motion.div>
-            <span className="text-sm text-brand-100">Scripted Tamil patient, age 72. No microphone needed.</span>
-          </motion.div>
-        </motion.header>
-
-        <motion.section
-          aria-label="Architecture"
-          initial="hidden"
-          whileInView="show"
-          viewport={{ once: true, amount: 0.5 }}
-          variants={staggerParent(0.5, 0.1)}
-          className="mt-5 rounded-2xl border border-line bg-white p-4 shadow-card"
+      <div className="flex min-h-dvh flex-col bg-surface">
+        <a
+          href="#main"
+          className="sr-only focus:not-sr-only focus:absolute focus:left-3 focus:top-3 focus:z-50 focus:rounded-lg focus:bg-white focus:px-4 focus:py-2 focus:text-brand-800 focus:shadow-card"
         >
-          <ul className="grid gap-3 md:grid-cols-3">
-            {LAYERS.map(({ Icon, head, text, cls }, i) => (
-              <motion.li key={head} variants={fadeUp} className="relative flex gap-3">
-                <motion.span
-                  variants={{ hidden: { scale: 0.6 }, show: { scale: [0.6, 1.18, 1], transition: { duration: 0.5, ease: EASE_OUT } } }}
-                  className={`flex size-10 shrink-0 items-center justify-center rounded-lg ${cls}`}
-                >
-                  <Icon className="size-5" />
-                </motion.span>
-                <span>
-                  <span className="block font-bold">{head}.</span>
-                  <span className="block text-sm text-muted">{text}</span>
+          Skip to main content
+        </a>
+
+        <header className="border-b border-line bg-white">
+          <div className="mx-auto flex max-w-[1400px] flex-wrap items-center gap-x-5 gap-y-3 px-4 py-3 sm:px-6">
+            <Link to="/" className="mr-auto flex items-center gap-3 text-ink no-underline">
+              <img src="/favicon.svg" alt="" className="size-9 rounded-lg bg-brand-50 p-1" />
+              <span className="flex flex-col leading-tight">
+                <span className="text-lg font-bold tracking-tight">OPD Setu</span>
+                <span className="text-xs font-medium text-muted">Hospital OPD workspace</span>
+              </span>
+            </Link>
+            <nav
+              aria-label="Primary navigation"
+              className="order-3 flex w-full items-center gap-1 border-t border-line pt-2 text-sm font-semibold sm:order-none sm:w-auto sm:border-0 sm:pt-0"
+            >
+              <a href="#patient-services" className="rounded-md px-3 py-2 text-muted no-underline transition-colors hover:bg-brand-50 hover:text-brand-800">
+                Patient services
+              </a>
+              <a href="#workspaces" className="rounded-md px-3 py-2 text-muted no-underline transition-colors hover:bg-brand-50 hover:text-brand-800">
+                Workspaces
+              </a>
+              <Link to="/my-visits" className="rounded-md px-3 py-2 text-muted no-underline transition-colors hover:bg-brand-50 hover:text-brand-800">
+                My visits
+              </Link>
+            </nav>
+          </div>
+        </header>
+
+        <main id="main" className="mx-auto w-full max-w-[1400px] flex-1 px-4 py-6 sm:px-6 sm:py-8">
+          <motion.section
+            id="patient-services"
+            aria-labelledby="start-visit-heading"
+            variants={staggerParent(0.08, 0.04)}
+            initial="hidden"
+            animate="show"
+            className="grid overflow-hidden rounded-2xl border border-line bg-white shadow-card lg:grid-cols-[minmax(0,1.2fr)_minmax(20rem,0.8fr)]"
+          >
+            <div className="p-5 sm:p-7">
+              <motion.div variants={fadeUp} className="flex flex-wrap items-center gap-2">
+                <span className="inline-flex items-center gap-2 rounded-full bg-brand-50 px-3 py-1.5 text-sm font-semibold text-brand-800">
+                  <MicIcon className="size-4" /> Patient reception
                 </span>
-                {i < LAYERS.length - 1 && (
-                  <motion.span
-                    aria-hidden="true"
-                    variants={{ hidden: { opacity: 0, x: -8 }, show: { opacity: 1, x: 0, transition: { delay: 0.35, duration: 0.3 } } }}
-                    className="absolute -right-3 top-2 hidden md:block"
-                  >
-                    <ArrowRightIcon className="size-5 text-slate-500" />
-                  </motion.span>
-                )}
-              </motion.li>
-            ))}
-          </ul>
-          <motion.p variants={fadeUp} className="mt-3 flex items-start gap-2 border-t border-slate-100 pt-3 text-sm text-muted">
-            <ShieldIcon className="mt-0.5 size-4 shrink-0 text-brand-700" />
-            <span>{SAFETY_COPY}</span>
-          </motion.p>
-        </motion.section>
-
-        <nav aria-label="Accounts" className="mt-5 flex flex-wrap items-center gap-3 text-base">
-          <Link to="/kiosk" className="rounded-xl border border-line bg-white px-4 py-2 font-semibold text-brand-800 no-underline shadow-card hover:border-brand-600 hover:bg-brand-50">
-            Patient login
-          </Link>
-          <Link to="/my-visits" className="rounded-xl border border-line bg-white px-4 py-2 font-semibold text-brand-800 no-underline shadow-card hover:border-brand-600 hover:bg-brand-50">
-            My visits
-          </Link>
-          <Link to="/doctor" className="rounded-xl border border-line bg-white px-4 py-2 font-semibold text-brand-800 no-underline shadow-card hover:border-brand-600 hover:bg-brand-50">
-            Staff login <span className="font-normal text-muted">(demo PIN 2468)</span>
-          </Link>
-        </nav>
-
-        <section aria-label="How it works" className="mt-8">
-          <h2 className="mb-3 text-2xl font-bold">How it works</h2>
-          <motion.ol
-            initial="hidden"
-            whileInView="show"
-            viewport={{ once: true, amount: 0.25 }}
-            variants={staggerParent(0.12)}
-            className="grid gap-3 sm:grid-cols-2 lg:grid-cols-5"
-          >
-            {STEPS.map(([title, text], i) => (
-              <motion.li key={title} variants={fadeUp} className="rounded-2xl border border-line bg-white p-4 shadow-card">
-                <span className="flex size-8 items-center justify-center rounded-full bg-brand-600 text-sm font-bold text-white">{i + 1}</span>
-                <p className="mt-2 text-lg font-bold">{title}</p>
-                <p className="text-sm text-muted">{text}</p>
-              </motion.li>
-            ))}
-          </motion.ol>
-        </section>
-
-        <nav aria-label="Choose a screen" className="mt-8">
-          <h2 className="mb-3 text-2xl font-bold">Four screens, one flow</h2>
-          <motion.ul
-            initial="hidden"
-            whileInView="show"
-            viewport={{ once: true, amount: 0.15 }}
-            variants={staggerParent(0.08)}
-            className="grid grid-cols-1 gap-4 md:grid-cols-2"
-          >
-            {ROLES.map(({ to, title, who, native, description, Icon }) => (
-              <motion.li key={to} variants={fadeUp} whileHover={{ y: -4 }} whileTap={{ scale: 0.98 }} transition={SPRING}>
-                <Link
-                  to={to}
-                  className="group flex h-full gap-4 rounded-2xl border border-line bg-white p-5 text-ink no-underline shadow-card transition-[colors,box-shadow] hover:border-brand-600 hover:bg-brand-50 hover:shadow-lg focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-600"
-                >
-                  <span className="flex size-14 shrink-0 items-center justify-center rounded-xl bg-brand-50 text-brand-700 group-hover:bg-white">
-                    <Icon className="size-8" />
-                  </span>
-                  <span className="flex min-w-0 flex-1 flex-col gap-0.5">
-                    <span className="text-xs font-bold uppercase tracking-wide text-brand-700">{who}</span>
-                    <span className="flex items-center gap-2 text-xl font-bold">
-                      {title}
-                      <ArrowRightIcon className="size-5 text-slate-300 transition group-hover:translate-x-1 group-hover:text-brand-700" />
-                    </span>
-                    {native && <span className="text-base text-muted">{native}</span>}
-                    <span className="text-base text-slate-700">{description}</span>
-                  </span>
+                <span className="text-sm font-medium text-muted">Voice-first · Tamil · Hindi · English</span>
+              </motion.div>
+              <motion.h1 id="start-visit-heading" variants={fadeUp} className="mt-5 max-w-2xl text-3xl font-bold tracking-tight text-ink sm:text-4xl">
+                Start an OPD visit with the right information, in the patient’s language.
+              </motion.h1>
+              <motion.p variants={fadeUp} className="mt-3 max-w-2xl text-lg text-muted">
+                <span lang="ta">உங்கள் மொழியில் பேசுங்கள்.</span> · <span lang="hi">अपनी भाषा में बोलिए।</span> · A guided check-in routes each visit before the consultation.
+              </motion.p>
+              <motion.div variants={fadeUp} className="mt-6 flex flex-wrap items-center gap-3">
+                <motion.div whileHover={{ y: -1 }} whileTap={{ scale: 0.98 }} transition={SPRING}>
+                  <Link to="/kiosk" className="inline-flex min-h-12 items-center gap-2 rounded-xl bg-brand-600 px-5 py-3 text-base font-bold text-white no-underline shadow-sm transition-colors hover:bg-brand-700">
+                    Begin at the kiosk <ArrowRightIcon className="size-5" />
+                  </Link>
+                </motion.div>
+                <Link to="/my-visits" className="inline-flex min-h-12 items-center rounded-xl border border-line bg-white px-5 py-3 text-base font-semibold text-ink no-underline transition-colors hover:bg-slate-50">
+                  View my visits
                 </Link>
-              </motion.li>
-            ))}
-          </motion.ul>
-        </nav>
+              </motion.div>
+              <motion.p variants={fadeUp} className="mt-4 text-sm text-muted">
+                Testing the flow? <Link to="/kiosk?sample=paati" className="font-semibold text-clinical-700 underline underline-offset-2">Run a guided sample visit</Link> without using a microphone.
+              </motion.p>
+            </div>
 
-        <div className="mt-8">
-          <StatusBanner />
-        </div>
-      </main>
+            <motion.aside variants={fadeUp} aria-label="Before the visit" className="border-t border-line bg-slate-50 p-5 sm:p-7 lg:border-l lg:border-t-0">
+              <p className="text-sm font-bold uppercase tracking-[0.08em] text-brand-700">At the visit</p>
+              <ol className="mt-4 space-y-4">
+                {VISIT_STEPS.map(([number, title, detail]) => (
+                  <li key={number} className="flex gap-3">
+                    <span className="flex size-8 shrink-0 items-center justify-center rounded-full bg-brand-600 text-sm font-bold text-white tnum">{number}</span>
+                    <span>
+                      <span className="block font-semibold text-ink">{title}</span>
+                      <span className="mt-0.5 block text-sm leading-6 text-muted">{detail}</span>
+                    </span>
+                  </li>
+                ))}
+              </ol>
+              <div className="mt-5 flex items-start gap-2 rounded-xl border border-danger-700/20 bg-danger-50 px-3 py-3 text-sm leading-6 text-slate-800">
+                <ShieldIcon className="mt-0.5 size-5 shrink-0 text-danger-700" />
+                <p><strong>Emergency symptoms?</strong> Tell the nearest hospital staff member immediately. The kiosk will also stop and direct urgent cases.</p>
+              </div>
+            </motion.aside>
+          </motion.section>
 
-      <footer className="border-t border-line bg-white">
-        <p className="mx-auto max-w-6xl px-4 py-4 text-sm text-muted sm:px-6">
-          {SAFETY_COPY} Open this page on <strong>localhost</strong> in Chrome so the microphone works.
-        </p>
-      </footer>
-    </div>
+          <section id="workspaces" aria-labelledby="workspaces-heading" className="mt-8 scroll-mt-6">
+            <div className="flex flex-wrap items-end justify-between gap-3">
+              <div>
+                <p className="text-sm font-bold uppercase tracking-[0.08em] text-brand-700">OPD workspaces</p>
+                <h2 id="workspaces-heading" className="mt-1 text-2xl font-bold tracking-tight text-ink">Open the screen for your role</h2>
+              </div>
+              <p className="max-w-xl text-sm leading-6 text-muted">Each workspace keeps patient care, escalation, and communication in one clear operational flow.</p>
+            </div>
+            <motion.div
+              variants={staggerParent(0.06, 0.08)}
+              initial="hidden"
+              whileInView="show"
+              viewport={{ once: true, amount: 0.2 }}
+              className="mt-4 grid gap-4 sm:grid-cols-2 xl:grid-cols-4"
+            >
+              {WORKSPACES.map(({ to, title, audience, native, description, action, tone, Icon }) => {
+                const style = TONE[tone];
+                return (
+                  <motion.article key={to} variants={fadeUp} whileHover={{ y: -2 }} whileTap={{ scale: 0.99 }} transition={SPRING} className={`flex min-h-full flex-col rounded-2xl border p-5 shadow-card ${style.card}`}>
+                    <div className="flex items-start justify-between gap-3">
+                      <span className={`flex size-11 items-center justify-center rounded-xl ${style.icon}`}><Icon className="size-6" /></span>
+                      <span className={`text-xs font-bold uppercase tracking-[0.08em] ${style.eyebrow}`}>{audience}</span>
+                    </div>
+                    <h3 className={`mt-5 text-xl font-bold tracking-tight ${style.title}`}>{title}</h3>
+                    {native && <p className={`mt-1 text-sm ${style.copy}`}>{native}</p>}
+                    <p className={`mt-3 flex-1 text-sm leading-6 ${style.copy}`}>{description}</p>
+                    <Link to={to} className={`mt-5 inline-flex min-h-11 items-center justify-center gap-2 rounded-lg px-3 py-2 text-sm font-bold no-underline transition-colors ${style.action}`}>
+                      {action} <ArrowRightIcon className="size-4" />
+                    </Link>
+                  </motion.article>
+                );
+              })}
+            </motion.div>
+          </section>
+
+          <section aria-label="Safety and service status" className="mt-8 grid gap-4 xl:grid-cols-[minmax(0,0.9fr)_minmax(0,1.1fr)]">
+            <article className="rounded-2xl border border-line bg-white p-5 shadow-card sm:p-6">
+              <div className="flex items-start gap-3">
+                <span className="flex size-10 shrink-0 items-center justify-center rounded-xl bg-brand-50 text-brand-700"><RulesIcon className="size-5" /></span>
+                <div>
+                  <p className="text-sm font-bold uppercase tracking-[0.08em] text-brand-700">Clinical safeguards</p>
+                  <h2 className="mt-1 text-xl font-bold tracking-tight">The right people stay in control.</h2>
+                  <p className="mt-2 max-w-2xl text-sm leading-6 text-muted">Rules handle red flags, routing, follow-ups, and teach-back checks. Summaries and prescriptions remain drafts until a doctor approves them.</p>
+                </div>
+              </div>
+              <p className="mt-5 border-t border-line pt-4 text-sm leading-6 text-muted"><ShieldIcon className="mr-2 inline size-4 text-brand-700" />{SAFETY_COPY}</p>
+            </article>
+            <section aria-label="Service availability" className="rounded-2xl border border-line bg-white p-4 shadow-card sm:p-5">
+              <p className="mb-3 text-sm font-bold uppercase tracking-[0.08em] text-brand-700">Service availability</p>
+              <StatusBanner />
+            </section>
+          </section>
+        </main>
+
+        <footer className="border-t border-line bg-white">
+          <p className="mx-auto max-w-[1400px] px-4 py-4 text-sm leading-6 text-muted sm:px-6">OPD Setu is a hospital workflow prototype. Use the nearest hospital counter for urgent help.</p>
+        </footer>
+      </div>
     </MotionRoot>
   );
 }

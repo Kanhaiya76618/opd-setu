@@ -30,17 +30,17 @@ export function StaffShell({
   const staffToken = useStaffToken();
   return (
     <MotionRoot>
-    <div className="flex min-h-dvh flex-col bg-slate-50">
+    <div className="flex min-h-dvh flex-col bg-surface">
       <a href="#main" className="sr-only focus:not-sr-only focus:absolute focus:left-2 focus:top-2 focus:z-50 focus:rounded-lg focus:bg-white focus:px-3 focus:py-2">
         Skip to content
       </a>
-      <header className="sticky top-0 z-30 border-b border-line bg-white/95 backdrop-blur">
-        <div className="mx-auto flex max-w-[1500px] flex-wrap items-center gap-x-5 gap-y-1 px-4 py-2">
+      <header className="sticky top-0 z-30 border-b border-line bg-white/95 shadow-[0_1px_0_rgb(15_23_42_/_0.02)] backdrop-blur">
+        <div className="mx-auto flex max-w-[1500px] flex-wrap items-center gap-x-5 gap-y-2 px-4 py-3">
           <Link to="/" className="flex items-center gap-2 font-bold text-brand-700 no-underline">
-            <img src="/favicon.svg" alt="" className="size-7" />
-            OPD Setu
+            <img src="/favicon.svg" alt="" className="size-8 rounded-md bg-brand-50 p-0.5" />
+            <span>OPD Setu</span>
           </Link>
-          <nav aria-label="Screens" className="flex gap-0.5 rounded-lg bg-slate-100 p-0.5 text-sm font-semibold">
+          <nav aria-label="Screens" className="order-3 flex w-full gap-1 rounded-xl border border-line bg-slate-50 p-1 text-sm font-semibold sm:order-none sm:w-auto">
             {NAV.map(([to, label]) => {
               const on = pathname.startsWith(to);
               return (
@@ -48,15 +48,15 @@ export function StaffShell({
                   key={to}
                   to={to}
                   aria-current={on ? "page" : undefined}
-                  className={`relative rounded-md px-3 py-1 no-underline transition-colors focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-brand-600 ${on ? "text-brand-700" : "text-muted hover:text-ink"}`}
+                  className={`relative inline-flex min-h-11 flex-1 items-center justify-center rounded-lg px-3 py-2 no-underline transition-colors focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-brand-600 sm:flex-none ${on ? "text-brand-800" : "text-muted hover:bg-white hover:text-ink"}`}
                 >
-                  {on && <motion.span layoutId="nav-pill" transition={SPRING} className="absolute inset-0 rounded-md bg-white shadow-sm" />}
+                  {on && <motion.span layoutId="nav-pill" transition={SPRING} className="absolute inset-0 rounded-lg bg-brand-50 shadow-sm" />}
                   <span className="relative">{label}</span>
                 </Link>
               );
             })}
           </nav>
-          <div className="min-w-0 flex-1">
+          <div className="min-w-0 flex-1 sm:min-w-[10rem]">
             <h1 className="truncate text-lg font-bold leading-tight">{title}</h1>
             {subtitle && <p className="truncate text-xs text-muted">{subtitle}</p>}
           </div>
@@ -75,7 +75,7 @@ export function StaffShell({
           )}
         </div>
       </header>
-      <main id="main" className="mx-auto w-full max-w-[1500px] flex-1 px-4 py-4">{children}</main>
+      <main id="main" className="mx-auto w-full max-w-[1500px] flex-1 px-4 py-5 sm:py-6">{children}</main>
       <footer className="border-t border-line bg-white">
         <p className="mx-auto max-w-[1500px] px-4 py-2 text-sm text-muted">{SAFETY_COPY}</p>
       </footer>
@@ -138,7 +138,7 @@ export function Card({
   className?: string;
 }) {
   return (
-    <section className={`rounded-xl border border-line bg-white shadow-card ${className}`}>
+    <section className={`rounded-2xl border border-line bg-white shadow-card ${className}`}>
       {title && (
         <div className="flex items-center justify-between gap-2 border-b border-slate-100 px-4 py-2.5">
           <h2 className="text-[0.95rem] font-bold">{title}</h2>
@@ -168,7 +168,7 @@ export function Badge({ tone = "gray", children }: { tone?: keyof typeof TONES; 
 }
 
 export const btn =
-  "inline-flex items-center justify-center gap-1.5 rounded-lg px-3.5 py-2 text-sm font-semibold transition active:scale-[0.98] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-600 disabled:cursor-not-allowed disabled:opacity-50";
+  "inline-flex min-h-11 items-center justify-center gap-1.5 rounded-lg px-3.5 py-2 text-sm font-semibold transition active:scale-[0.98] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-600 disabled:cursor-not-allowed disabled:opacity-50";
 export const btnPrimary = `${btn} bg-brand-600 text-white hover:bg-brand-700`;
 export const btnGhost = `${btn} border border-line bg-white text-ink hover:bg-slate-50`;
 export const btnDanger = `${btn} bg-red-700 text-white hover:bg-red-800`;

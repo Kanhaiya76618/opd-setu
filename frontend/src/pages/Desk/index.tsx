@@ -54,7 +54,7 @@ function AlertCard({ a, onAck }: { a: Alert; onAck: () => void }) {
           </motion.span>
         )}
         {a.acked ? "Acknowledged" : "Red flag · act now"}
-        <span className="ml-auto font-mono font-medium normal-case tracking-normal tnum">{timeOf(a.ts)}</span>
+        <span className="ml-auto font-sans font-medium normal-case tracking-normal tnum">{timeOf(a.ts)}</span>
       </div>
       <div className="flex items-start gap-4 p-4">
         <div className="min-w-0 flex-1 space-y-0.5 text-base leading-snug">
@@ -62,7 +62,7 @@ function AlertCard({ a, onAck }: { a: Alert; onAck: () => void }) {
           <p><span className="text-xs font-bold uppercase text-muted">Since</span> {since} · matched “{a.red_flags.map((r) => r.matched).join("”, “")}”</p>
           <p><span className="text-xs font-bold uppercase text-muted">Who</span> {a.patient_name ?? "Unnamed"}, {age}, speaks {LANGUAGES[a.language].english}</p>
           {a.emergency_ref && (
-            <p><span className="text-xs font-bold uppercase text-muted">Reference</span> <span className="rounded-md bg-red-700 px-2 py-0.5 font-mono text-base font-extrabold tracking-wide text-white">{a.emergency_ref}</span></p>
+            <p><span className="text-xs font-bold uppercase text-muted">Reference</span> <span className="rounded-md bg-red-700 px-2 py-0.5 font-sans text-base font-extrabold tracking-wide text-white tnum">{a.emergency_ref}</span></p>
           )}
           {a.mobile_masked && <p><span className="text-xs font-bold uppercase text-muted">Mobile</span> <span className="font-mono">{a.mobile_masked}</span></p>}
           <p className="font-bold">Send to {EMERGENCY_COUNTER} now</p>
@@ -258,7 +258,7 @@ export default function Desk() {
                 <AnimatePresence initial={false}>
                 {review.map((r) => (
                   <motion.li key={r.token} layout initial={{ opacity: 0, x: -16 }} animate={{ opacity: 1, x: 0 }} exit={{ opacity: 0 }} className="flex flex-wrap items-center gap-2 rounded-lg bg-amber-50 px-3 py-1.5 text-sm">
-                    <strong className="font-mono">{r.token}</strong>
+                    <strong className="font-sans tnum">{r.token}</strong>
                     <span>{r.patient_name ?? "Patient"}</span>
                     <span className="text-muted">routed to {DEPARTMENTS[r.department].name.replace(/ \(.*\)/, "")}</span>
                     {r.summary_en && <span className="basis-full truncate text-xs text-slate-600">{r.summary_en}</span>}

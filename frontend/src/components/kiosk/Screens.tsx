@@ -366,7 +366,7 @@ export function EmergencyScreen({
             <p lang={lang} className="text-xl font-semibold sm:text-2xl">
               {S.emergencyRef[lang]}{lang !== "en" ? ` · ${S.emergencyRef.en}` : ""}
             </p>
-            <p data-testid="emergency-ref" className="break-all font-mono text-5xl font-black leading-tight tracking-wider sm:text-8xl">
+            <p data-testid="emergency-ref" className="break-all font-sans text-5xl font-black leading-tight tracking-wider tnum sm:text-8xl">
               {session.emergency_ref}
             </p>
           </div>
@@ -482,7 +482,7 @@ export function TokenScreen({ session, children }: { session: Session; children?
           )}
         </div>
         <motion.p
-          className="py-6 text-[22vw] font-black leading-none tracking-wider text-brand-800 tabular-nums sm:text-[10rem]"
+          className="py-6 text-[clamp(4.5rem,2.5rem+11vw,10rem)] font-sans font-black leading-none tracking-wider text-brand-800 tnum sm:text-[10rem]"
           aria-label={`Token ${token.token}`}
           initial={{ opacity: 0, scale: 0.5 }}
           animate={{ opacity: 1, scale: 1 }}
