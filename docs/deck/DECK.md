@@ -18,7 +18,7 @@ Notes: One sentence to open with: "OPD Setu is what happens before and after the
 
 ---
 
-## Slide 2. Problem
+## Slide 2. Problem and solution: the problem
 
 **Section: Problem.** Paati can explain her illness. The system cannot hear her.
 
@@ -31,9 +31,11 @@ Notes: Say the Kolkata and Pune figures as "single-site studies"; they show scal
 
 ---
 
-## Slide 3. Solution
+## Slide 3. Problem and solution: a voice-first answer
 
 **Section: Solution.** One spoken conversation, then a finished outcome.
+
+**Why voice, not a form:** Paati cannot read or type in any language, but she can describe her illness in Tamil. Today she needs a relative to translate; with OPD Setu she finishes intake, routing and the medicine check by speaking.
 
 1. **Read-back.** She speaks; Setu repeats what it heard in Tamil and takes a one-word correction ("illa, naalu naal": only the duration changes).
 2. **Red-flag stop.** Chest pain, breathlessness, bleeding in pregnancy, child danger signs: intake stops, "Go to Counter 1 now", staff get a handoff card.
@@ -115,7 +117,7 @@ Notes: Be explicit that we are not claiming national deployment. The first targe
 
 ---
 
-## Slide 8. What we depend on, and what if it breaks
+## Slide 8. What it depends on, and the risks
 
 **Section: Dependencies and risks.**
 
@@ -151,7 +153,7 @@ Notes: Two-way interpretation and teach-back exist in other entries too. We incl
 
 ---
 
-## Slide 10. Traction and validation plan
+## Slide 10. Testing with real users
 
 **Section: Traction.** Honest status: working prototype, no pilot yet.
 
